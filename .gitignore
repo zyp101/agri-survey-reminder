@@ -1,0 +1,26 @@
+# 敏感文件
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+
+# WorkBuddy 本地数据
+.workbuddy/
+
+# 临时文件
+*.tmp
+*.log
+*.bak
+~$*
+
+# Office 临时文件
+~*.xlsx
+~*.xls
+~*.doc
+~*.docx
