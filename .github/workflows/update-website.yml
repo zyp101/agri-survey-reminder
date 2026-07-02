@@ -1,0 +1,40 @@
+name: 更新农业调查任务展示网站
+
+on:
+  schedule:
+    - cron: '0 0 * * *'  # 每天 UTC 00:00 = 北京时间 08:00
+  workflow_dispatch:
+  push:
+    paths:
+      - '2026年农业调查任务标准时间表.xlsx'
+      - 'generate_html.py'
+
+jobs:
+  update-website:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: 安装依赖
+        run: pip install openpyxl
+
+      - name: 生成 HTML 页面
+        run: python generate_html.py
+
+      - name: 部署到 zyp.github.io
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          personal_token: ${{ secrets.GH_PAGES_TOKEN }}
+          external_repository: zyp101/zyp.github.io
+          publish_dir: ./docs
+          publish_branch: main
+          cname: ${{ secrets.CUSTOM_DOMAIN }}
+          user_name: 'github-actions[bot]'
+          user_email: 'github-actions[bot]@users.noreply.github.com'
+          commit_message: '📊 自动更新农业调查任务展示页面'
