@@ -28,13 +28,19 @@ jobs:
         run: python generate_html.py
 
       - name: 部署到 zyp.github.io
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          personal_token: ${{ secrets.GH_PAGES_TOKEN }}
-          external_repository: zyp101/zyp.github.io
-          publish_dir: ./docs
-          publish_branch: main
-          cname: ${{ secrets.CUSTOM_DOMAIN }}
-          user_name: 'github-actions[bot]'
-          user_email: 'github-actions[bot]@users.noreply.github.com'
-          commit_message: '📊 自动更新农业调查任务展示页面'
+        env:
+          GH_PAGES_TOKEN: ${{ secrets.GH_PAGES_TOKEN }}
+        run: |
+          # 克隆目标仓库
+          git clone --depth=1 https://${{ secrets.GH_PAGES_TOKEN }}@github.com/zyp101/zyp.github.io.git /tmp/pages-repo
+          
+          # 复制 index.html 到目标仓库
+          cp docs/index.html /tmp/pages-repo/index.html
+          
+          # 提交并推送
+          cd /tmp/pages-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "📊 自动更新农业调查任务展示页面" || echo "No changes to commit"
+          git push
