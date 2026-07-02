@@ -218,10 +218,24 @@ def send_email(report_text, subject="A系列农业调查任务提醒"):
         smtp_port = int(os.environ.get("MAIL_PORT", "465"))
         server = smtplib.SMTP_SSL(smtp_server, smtp_port, timeout=10)
         server.login(mail_user, mail_pass)
-        server.sendmail(mail_user, [mail_to], msg.as_string())
+        # 支持多个收件人（逗号分隔），逐封发送
+        to_addrs = [addr.strip() for addr in mail_to.split(",") if addr.strip()]
+        success_count = 0
+        for addr in to_addrs:
+            msg_single = MIMEText(html_content, "html", "utf-8")
+            msg_single["Subject"] = Header(subject, "utf-8")
+            msg_single["From"] = formataddr((str(Header("A系列农业调查提醒", "utf-8")), mail_user))
+            msg_single["To"] = addr
+            msg_single["Date"] = formatdate(localtime=True)
+            try:
+                server.sendmail(mail_user, [addr], msg_single.as_string())
+                print(f"✅ 邮件发送成功: {addr}")
+                success_count += 1
+            except Exception as e:
+                print(f"❌ 邮件发送失败 {addr}: {e}")
         server.quit()
-        print("✅ 邮件发送成功")
-        return True
+        print(f"✅ 共发送 {success_count}/{len(to_addrs)} 封邮件")
+        return success_count > 0
     except Exception as e:
         print(f"❌ 邮件发送失败: {e}")
         return False
