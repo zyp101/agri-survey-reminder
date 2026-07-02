@@ -11,6 +11,8 @@ from email.mime.text import MIMEText
 from email.header import Header
 from email.utils import formataddr, formatdate
 import os
+import urllib.request
+import json
 
 # A系列表任务数据（年份无关 + 完整版）
 # 格式: (month, day, table_no, content, prov_time_str, note)
@@ -143,6 +145,49 @@ def generate_report():
     return "\n".join(lines), urgent_count > 0
 
 
+def load_env():
+    """从 .env 文件加载环境变量"""
+    env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if os.path.exists(env_file):
+        with open(env_file, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip().strip("'\"")
+                    if key and key not in os.environ:
+                        os.environ[key] = value
+
+
+def send_serverchan(report_text, sendkey):
+    """通过 Server 酱发送微信通知"""
+    if not sendkey:
+        print("⚠️  未配置 SERVERCHAN_SENDKEY，跳过微信推送")
+        return False
+    url = f"https://sctapi.ftqq.com/{sendkey}.send"
+    title = "A系列农业调查任务提醒"
+    desp = report_text.replace("=", "").replace("-", "").strip()
+    data = json.dumps({"title": title, "desp": desp}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+            if result.get("code") == 0:
+                print("✅ 微信推送成功（Server 酱）")
+                return True
+            else:
+                print(f"❌ 微信推送失败: {result.get('message', '未知错误')}")
+                return False
+    except Exception as e:
+        print(f"❌ 微信推送失败: {e}")
+        return False
+
+
 def send_email(report_text, subject="A系列农业调查任务提醒"):
     """发送邮件"""
     mail_user = os.environ.get("MAIL_USER", "")
@@ -188,4 +233,9 @@ if __name__ == "__main__":
     print()
     if urgent:
         print("⚠️  说明：7天内到期的任务标记为[紧急]")
+    # 邮件推送
     send_email(report)
+    # 微信推送（Server 酱）
+    load_env()
+    sendkey = os.environ.get("SERVERCHAN_SENDKEY", "")
+    send_serverchan(report, sendkey)

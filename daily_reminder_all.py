@@ -11,6 +11,8 @@ from email.mime.text import MIMEText
 from email.header import Header
 from email.utils import formataddr, formatdate
 import os
+import urllib.request
+import json
 
 # 全部任务数据（年份无关 + 完整版 + 免报备注）
 # 格式: (month, day, table_no, content, note, is_exempt, exempt_reason)
@@ -253,6 +255,35 @@ def load_env():
                         os.environ[key] = value
 
 
+def send_serverchan(report_text, sendkey):
+    """通过 Server 酱发送微信通知"""
+    if not sendkey:
+        print("⚠️  未配置 SERVERCHAN_SENDKEY，跳过微信推送")
+        return False
+    url = f"https://sctapi.ftqq.com/{sendkey}.send"
+    # 取第一行作为标题
+    title = "农业调查任务提醒"
+    desp = report_text.replace("=", "").replace("-", "").strip()
+    data = json.dumps({"title": title, "desp": desp}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+            if result.get("code") == 0:
+                print("✅ 微信推送成功（Server 酱）")
+                return True
+            else:
+                print(f"❌ 微信推送失败: {result.get('message', '未知错误')}")
+                return False
+    except Exception as e:
+        print(f"❌ 微信推送失败: {e}")
+        return False
+
+
 def send_email(report_text, subject="全部农业调查任务提醒"):
     """发送邮件"""
     load_env()  # 优先从 .env 文件加载
@@ -298,4 +329,12 @@ if __name__ == "__main__":
     print()
     if urgent:
         print("⚠️  说明：7天内到期的任务标记为[紧急]")
+    # 邮件推送
     send_email(report)
+    # 微信推送（Server 酱）
+    sendkey = os.environ.get("SERVERCHAN_SENDKEY", "")
+    if not sendkey:
+        # 兼容旧配置：从 .env 读取 SERVERCHAN_SENDKEY
+        load_env()
+        sendkey = os.environ.get("SERVERCHAN_SENDKEY", "")
+    send_serverchan(report, sendkey)

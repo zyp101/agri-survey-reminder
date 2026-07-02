@@ -25,6 +25,7 @@ jobs:
           MAIL_PASS=${{ secrets.MAIL_PASS }}
           MAIL_TO=${{ secrets.MAIL_TO }}
           MAIL_SMTP=${{ secrets.MAIL_SMTP }}
+          SERVERCHAN_SENDKEY=${{ secrets.SERVERCHAN_SENDKEY }}
           EOF
 
       - name: 运行 A系列提醒脚本
