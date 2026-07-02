@@ -1,0 +1,31 @@
+name: A系列农业调查任务每日提醒
+
+on:
+  schedule:
+    # 每天早上 8:00 北京时间（UTC+8 = 00:00 UTC）
+    - cron: '0 0 * * *'
+  workflow_dispatch:  # 支持手动触发
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: 写入邮箱配置
+        run: |
+          cat > .env << EOF
+          MAIL_USER=${{ secrets.MAIL_USER }}
+          MAIL_PASS=${{ secrets.MAIL_PASS }}
+          MAIL_TO=${{ secrets.MAIL_TO }}
+          MAIL_SMTP=${{ secrets.MAIL_SMTP }}
+          EOF
+
+      - name: 运行 A系列提醒脚本
+        run: python run_daily_reminder_A.py
