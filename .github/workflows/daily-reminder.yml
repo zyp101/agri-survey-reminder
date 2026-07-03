@@ -30,4 +30,3 @@ jobs:
 
       - name: 运行提醒脚本
         run: python daily_reminder_all.py
-# 触发 cron 重新注册
