@@ -78,10 +78,10 @@ def generate_html(tasks, output_path="docs/index.html"):
             # 判断紧急程度
             if task['date']:
                 days_left = (task['date'] - today).days
-                if days_left <= 7:
+                if 0 < days_left <= 7:
                     card_class = "task-card urgent"
                     badge = '<span class="badge urgent">紧急</span>'
-                elif days_left <= 30:
+                elif 0 < days_left <= 30:
                     card_class = "task-card warning"
                     badge = '<span class="badge warning">即将到期</span>'
                 else:
