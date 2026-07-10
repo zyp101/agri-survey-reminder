@@ -2,8 +2,8 @@ name: A系列农业调查任务每日提醒
 
 on:
   schedule:
-    # 每天早上 8:00 北京时间（UTC+8 = 00:00 UTC）
-    - cron: '0 0 * * *'
+    # 往前调4小时抵消GitHub延迟：北京时间04:00触发（UTC 20:00），延迟3-4h后约07:00-08:00运行
+    - cron: '0 20 * * *'
   workflow_dispatch:  # 支持手动触发
 
 jobs:
