@@ -120,9 +120,9 @@ def generate_report():
         lines.append(f"  ⚠️  发现 {urgent_count} 项7天内到期的紧急任务！")
         lines.append("")
     
-    lines.append("  【未来到期A系列任务（最近3项）】")
+    lines.append("  【未来到期A系列任务（最近5项）】")
     lines.append("  " + "-" * 54)
-    for deadline, days_left, m, d, tno, content, note in upcoming[:3]:
+    for deadline, days_left, m, d, tno, content, note in upcoming[:5]:
         if days_left == 0:
             tag = "🔴 今天截止"
         elif days_left <= 7:
@@ -190,9 +190,10 @@ def send_serverchan(report_text, sendkey):
 
 def send_email(report_text, subject="A系列农业调查任务提醒"):
     """发送邮件"""
-    mail_user = os.environ.get("MAIL_USER", "")
-    mail_pass = os.environ.get("MAIL_PASS", "")
-    mail_to = os.environ.get("MAIL_TO", "")
+    load_env()  # 确保优先从 .env 文件加载配置
+    mail_user = os.environ.get("MAIL_USER")
+    mail_pass = os.environ.get("MAIL_PASS")
+    mail_to = os.environ.get("MAIL_TO")
     
     if not (mail_user and mail_pass and mail_to):
         print("⚠️  未配置邮件环境变量，跳过邮件发送")
