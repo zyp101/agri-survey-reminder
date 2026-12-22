@@ -147,7 +147,7 @@
     </form>
     <div id="subscribeMsg" class="msg"></div>
     <div class="hint">
-      订阅后：7 天内截止的紧急任务每日提醒；8–90 天内任务每周汇总一次。退订请使用邮件底部链接。
+      提交后需在 24 小时内点击邮件中的确认链接才会生效。订阅后：7 天内截止的紧急任务每日提醒；8–90 天内任务每周汇总一次。请只填写本人邮箱，退订请使用邮件底部链接。
     </div>
   </div>
 
@@ -542,7 +542,11 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
-      setSubscribeMsg('订阅成功。紧急任务每日提醒，非紧急任务每周汇总一次。', true);
+      if (data.status === 'already_active') {
+        setSubscribeMsg('该邮箱已订阅当前省份，无需重复提交。如需更换省份，请选择其他省份后提交确认。', true);
+      } else {
+        setSubscribeMsg('确认邮件已发送，请到邮箱点击确认链接后生效（24 小时内有效）；未收到请检查垃圾邮件。', true);
+      }
       $('subEmail').value = '';
     } catch (err) {
       setSubscribeMsg(err.message || '订阅失败，请稍后重试。', false);

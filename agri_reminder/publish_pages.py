@@ -11,7 +11,7 @@ import requests
 from .config import ROOT, get_env, load_env
 
 DOCS_DIR = ROOT / "docs"
-FILES = ["index.html", "admin.html", "unsubscribe.html", "config.js", "data.json", "data.js"]
+FILES = ["index.html", "admin.html", "unsubscribe.html", "confirm.html", "config.js", "data.json", "data.js"]
 
 
 class PublishError(RuntimeError):

@@ -78,7 +78,7 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    for name in ("index.html", "admin.html", "unsubscribe.html"):
+    for name in ("index.html", "admin.html", "unsubscribe.html", "confirm.html"):
         src = WEB_DIR / name
         if not src.exists():
             raise RuntimeError(f"缺少页面模板：{src}")

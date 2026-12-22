@@ -33,8 +33,8 @@ def _load_data(sb: SupabaseClient, today: date):
     )
     subscribers = sb.select(
         "subscribers",
-        "id,email,province_id,status,unsubscribe_token,digest_weekday",
-        params={"status": "eq.active", "order": "id.asc"},
+        "id,email,province_id,status,unsubscribe_token,digest_weekday,confirmed_at",
+        params={"status": "eq.active", "confirmed_at": "not.is.null", "order": "id.asc"},
     )
     logs = sb.select(
         "send_log",

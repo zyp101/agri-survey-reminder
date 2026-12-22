@@ -1,6 +1,7 @@
 -- 农业调查任务提醒 - Supabase PostgreSQL 数据库结构
--- 在 Supabase SQL Editor 中执行本文件，再执行 seed_anhui.sql
+-- 在 Supabase SQL Editor 中依次执行本文件、seed_anhui.sql、migrate_hardening.sql
 -- 说明：所有日期只存 MM-DD，按年循环计算；不依赖 Excel。
+-- 安全加固（双重确认订阅、限流、确认邮件）见 migrate_hardening.sql，会覆盖本文件中的订阅 RPC。
 
 create extension if not exists pgcrypto;
 
@@ -206,7 +207,7 @@ create policy "admin manage subscribers"
   using (public.is_admin())
   with check (public.is_admin());
 
--- 发送日志：仅管理员可读；CNB 使用 service_role 写入
+-- 发送日志：仅管理员可读；服务端提醒脚本使用 service_role 写入
 drop policy if exists "admin read send log" on public.send_log;
 create policy "admin read send log"
   on public.send_log for select
@@ -219,7 +220,7 @@ create policy "admin read send log"
 grant usage on schema public to anon, authenticated, service_role;
 grant select on public.provinces, public.tasks, public.province_schedules to anon, authenticated;
 grant select, insert, update, delete on public.provinces, public.tasks, public.province_schedules, public.subscribers, public.send_log to authenticated;
--- service_role 供 CNB 服务端脚本使用：绕过 RLS 但仍需要表级授权
+-- service_role 供服务端提醒脚本使用：绕过 RLS 但仍需要表级授权
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
 grant usage, select on all sequences in schema public to authenticated;

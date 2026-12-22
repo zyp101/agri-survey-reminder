@@ -564,14 +564,16 @@
 
   async function loadSubscribers() {
     try {
-      const rows = await api('/rest/v1/subscribers?select=id,email,province_id,status,digest_weekday,created_at,unsubscribed_at&order=created_at.desc&limit=500');
+      const rows = await api('/rest/v1/subscribers?select=id,email,province_id,status,digest_weekday,created_at,unsubscribed_at,confirmed_at&order=created_at.desc&limit=500');
       const pmap = new Map(state.provinces.map(p => [Number(p.id), p.name]));
       const active = rows.filter(r => r.status === 'active').length;
-      $('subCount').textContent = `共 ${rows.length} 条，活跃 ${active} 条`;
+      const pending = rows.filter(r => r.status === 'pending').length;
+      $('subCount').textContent = `共 ${rows.length} 条，已生效 ${active} 条，待确认 ${pending} 条`;
+      const statusText = { active: '已订阅', pending: '待确认', unsubscribed: '已退订' };
       $('subscriberBody').innerHTML = rows.map(r => `
         <tr>
           <td>${esc(r.id)}</td><td>${esc(r.email)}</td><td>${esc(pmap.get(Number(r.province_id)) || r.province_id)}</td>
-          <td><span class="tag ${r.status === 'active' ? 'on' : 'off'}">${r.status === 'active' ? '已订阅' : '已退订'}</span></td>
+          <td><span class="tag ${r.status === 'active' ? 'on' : 'off'}">${esc(statusText[r.status] || r.status)}</span></td>
           <td>${esc(r.digest_weekday || '')}</td>
           <td>${esc(r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
           <td>${esc(r.unsubscribed_at ? new Date(r.unsubscribed_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
