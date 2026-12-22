@@ -14,7 +14,7 @@
 - 每日发送量硬上限 **280 封**，超过后顺延，保证不超过 Brevo 免费额度；
 - 退订通过邮件底部链接完成。
 
-> Excel 已不再参与日常运行。旧版脚本、旧 Excel 和旧 GitHub Actions 仅保留在 `legacy/` 作为历史存档。
+> 日常运行不再依赖 Excel、旧脚本、旧 GitHub Actions 或 WorkBuddy 自动化，相关旧文件已清理。
 
 ## 目录结构
 
@@ -38,9 +38,7 @@ web/
   unsubscribe.html    # 退订页
 docs/                 # 构建产物（index/admin/unsubscribe + config.js + data.json + data.js）
 data/seed_anhui.json  # 无 Supabase 配置时的本地预览兜底
-tools/export_legacy_excel.py  # 一次性从旧 Excel 导出种子，日常不用
 tests/test_core.py    # 日期、提醒分类、渲染测试
-legacy/               # 旧脚本、旧工作流、旧 docs 页面
 ```
 
 ## 一、Supabase 初始化（只做一次）
@@ -142,12 +140,12 @@ py -3 -m agri_reminder.reminder --dry-run
 - `publish_pages.py` 通过 GitHub Contents API 发布到 `zyp101/zyp101.github.io`，不需要把 token 拼进 git 地址；
 - 不再使用 CNB 仓库、`.cnb.yml` 和 CNB 定时任务。
 
-需要停用的旧链路（避免重复发送）：
+已移除的旧链路（不再参与运行）：
 
-- 旧 GitHub Actions 工作流已移到 `legacy/github-workflows/`，不会自动运行；
-- 腾讯云 SCF 中旧的 `daily_agri_reminder` / `daily_agri_reminder_A` 请停用；
-- 本地 WorkBuddy 的两个农业调查自动化（A 系列、全部）请停用；
-- 旧 `.env` 里的 QQ SMTP / Server酱配置不再被新代码读取。
+- 旧 GitHub Actions 工作流文件已删除，当前仓库只保留 `daily-reminder.yml`；
+- 本地旧的 QQ SMTP / Server酱配置和 WorkBuddy 自动化已清理；
+- 旧版 Python 脚本、旧 HTML 页面、旧 Excel 任务表和比对报告已删除；
+- 仍建议在腾讯云 SCF 控制台确认停用旧的 `daily_agri_reminder` / `daily_agri_reminder_A`（该设置在云端，不在本仓库内）。
 
 ## 六、管理后台使用
 
@@ -166,4 +164,4 @@ py -3 -m agri_reminder.reminder --dry-run
 
 ## 七、旧数据迁移
 
-`supabase/seed_anhui.sql` 已由 `tools/export_legacy_excel.py` 从旧 Excel 的 `农业2` 生成，包含安徽省 66 条任务，日期已转为 `MM-DD`。只有需要重新生成种子时才需要安装 `openpyxl` 并运行该工具；日常运行不依赖 Excel。旧的 `2026年农业调查任务标准时间表.xlsx` 等原始资料仍保留在根目录，仅作历史档案。
+`supabase/seed_anhui.sql` 保留作为安徽省 66 条任务的初始种子；日常运行不依赖 Excel 或旧工具。旧的 Excel 任务表已删除。
