@@ -1,1368 +1,423 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2026年农业调查任务时间表</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            padding: 20px;
-        }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-        
-        .header {
-            text-align: center;
-            color: white;
-            margin-bottom: 40px;
-            padding: 40px 20px;
-        }
-        
-        .header h1 {
-            font-size: 2.5em;
-            margin-bottom: 10px;
-            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
-        }
-        
-        .header p {
-            font-size: 1.2em;
-            opacity: 0.9;
-        }
-        
-        .update-time {
-            background: rgba(255,255,255,0.2);
-            display: inline-block;
-            padding: 8px 20px;
-            border-radius: 20px;
-            margin-top: 15px;
-            font-size: 0.9em;
-        }
-        
-        .month-section {
-            margin-bottom: 40px;
-        }
-        
-        .month-title {
-            color: white;
-            font-size: 1.8em;
-            margin-bottom: 20px;
-            padding-bottom: 10px;
-            border-bottom: 3px solid rgba(255,255,255,0.3);
-        }
-        
-        .tasks-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-            gap: 20px;
-        }
-        
-        .task-card {
-            background: white;
-            border-radius: 12px;
-            overflow: hidden;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-            transition: transform 0.3s, box-shadow 0.3s;
-        }
-        
-        .task-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 8px 15px rgba(0,0,0,0.2);
-        }
-        
-        .task-card.urgent {
-            border-left: 5px solid #e74c3c;
-        }
-        
-        .task-card.warning {
-            border-left: 5px solid #f39c12;
-        }
-        
-        .task-card.exempt {
-            opacity: 0.6;
-        }
-        
-        .card-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 15px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        
-        .table-no {
-            font-size: 1.2em;
-            font-weight: bold;
-        }
-        
-        .badge {
-            padding: 4px 12px;
-            border-radius: 12px;
-            font-size: 0.85em;
-            font-weight: bold;
-        }
-        
-        .badge.urgent {
-            background: #e74c3c;
-            color: white;
-        }
-        
-        .badge.warning {
-            background: #f39c12;
-            color: white;
-        }
-        
-        .badge.exempt {
-            background: #95a5a6;
-            color: white;
-        }
-        
-        .card-body {
-            padding: 20px;
-        }
-        
-        .task-title {
-            font-size: 1.3em;
-            color: #2c3e50;
-            margin-bottom: 10px;
-        }
-        
-        .task-content {
-            color: #7f8c8d;
-            margin-bottom: 15px;
-            line-height: 1.6;
-        }
-        
-        .task-meta {
-            display: flex;
-            gap: 15px;
-            flex-wrap: wrap;
-        }
-        
-        .meta-item {
-            background: #ecf0f1;
-            padding: 5px 12px;
-            border-radius: 15px;
-            font-size: 0.9em;
-            color: #34495e;
-        }
-        
-        .card-footer {
-            background: #f8f9fa;
-            padding: 15px 20px;
-            border-top: 1px solid #ecf0f1;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-        
-        .date-item {
-            font-size: 0.9em;
-            color: #7f8c8d;
-        }
-        
-        .footer {
-            text-align: center;
-            color: white;
-            margin-top: 60px;
-            padding: 30px;
-            opacity: 0.8;
-        }
-        
-        @media (max-width: 768px) {
-            .tasks-grid {
-                grid-template-columns: 1fr;
-            }
-            
-            .header h1 {
-                font-size: 1.8em;
-            }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>农业调查任务时间表</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    color: #111827;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; color: #fff; }
+  .topbar a { color: #fff; text-decoration: none; font-size: 14px; background: rgba(255,255,255,.18); padding: 7px 12px; border-radius: 8px; }
+  .hero { text-align: center; color: #fff; padding: 18px 8px 26px; }
+  .hero h1 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 36px); }
+  .hero p { margin: 0; opacity: .9; }
+  .panel { background: #fff; border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.12); padding: 18px; margin-bottom: 18px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .toolbar label { font-weight: 700; color: #374151; }
+  select, input[type=email], input[type=text] {
+    border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; font-size: 15px; background: #fff; color: #111827;
+  }
+  select:focus, input:focus { outline: 2px solid #c7d2fe; border-color: #667eea; }
+  .grow { flex: 1; min-width: 180px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .pill { padding: 6px 11px; border-radius: 999px; font-size: 13px; background: #eef2ff; color: #3730a3; }
+  .pill.red { background: #fee2e2; color: #991b1b; }
+  .pill.amber { background: #fef3c7; color: #92400e; }
+  .pill.gray { background: #f3f4f6; color: #4b5563; }
+  .section-title { color: #fff; margin: 28px 0 12px; font-size: 20px; border-bottom: 2px solid rgba(255,255,255,.28); padding-bottom: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .card { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,.1); border-left: 5px solid #9ca3af; }
+  .card.urgent { border-left-color: #dc2626; }
+  .card.warning { border-left-color: #f59e0b; }
+  .card.normal { border-left-color: #2563eb; }
+  .card.exempt { border-left-color: #9ca3af; opacity: .78; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; background: #f8fafc; border-bottom: 1px solid #e5e7eb; }
+  .table-no { font-weight: 800; color: #312e81; }
+  .badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; white-space: nowrap; }
+  .badge.red { background: #fee2e2; color: #991b1b; }
+  .badge.amber { background: #fef3c7; color: #92400e; }
+  .badge.blue { background: #dbeafe; color: #1e40af; }
+  .card-body { padding: 14px; }
+  .card-body h3 { margin: 0 0 8px; font-size: 17px; line-height: 1.45; }
+  .content { color: #4b5563; font-size: 14px; line-height: 1.6; margin: 0 0 10px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .meta span { font-size: 12px; background: #f3f4f6; color: #374151; padding: 4px 8px; border-radius: 6px; }
+  .dates { font-size: 13px; color: #4b5563; line-height: 1.9; }
+  .dates strong { color: #111827; }
+  .note { margin-top: 8px; font-size: 13px; color: #92400e; background: #fffbeb; border-radius: 6px; padding: 7px 9px; }
+  .subscribe { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  .subscribe .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 13px; font-weight: 700; color: #374151; }
+  button { border: 0; border-radius: 8px; padding: 11px 18px; font-size: 15px; font-weight: 700; background: #4f46e5; color: #fff; cursor: pointer; }
+  button:hover { background: #4338ca; }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  .msg { margin-top: 10px; font-size: 14px; min-height: 20px; }
+  .msg.ok { color: #166534; }
+  .msg.err { color: #b91c1c; }
+  .hint { font-size: 12px; color: #6b7280; margin-top: 8px; line-height: 1.7; }
+  .footer { color: rgba(255,255,255,.88); text-align: center; font-size: 13px; margin-top: 28px; line-height: 1.8; }
+  .hidden { display: none !important; }
+  @media (max-width: 760px) {
+    .subscribe { grid-template-columns: 1fr; }
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <h1>🌾 2026年农业调查任务时间表</h1>
-            <p>国家统计局安徽调查总队</p>
-            <div class="update-time">
-                📅 最后更新: 2026年07月03日 08:13
-            </div>
-        </div>
-        
-        <div class="tasks-container">
+<div class="wrap">
+  <div class="topbar">
+    <span style="font-size:14px;opacity:.9">农业调查任务提醒</span>
+    <a href="admin.html">管理后台</a>
+  </div>
 
-                <div class="month-section">
-                    <h2 class="month-title">📅 1月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M202表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗基层表</h3>
-                                <p class="task-content">畜牧业、茶叶年报</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 年报</span>
-                                    <span class="meta-item">🏢 全部县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年1月10日前</span>
-                                <span class="date-item">📅 省级: 2026年1月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M403表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗</h3>
-                                <p class="task-content">畜牧业、茶叶年报</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 年报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年1月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content">全省10个集贸市场价格数据</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年1月26日前</span>
-                                <span class="date-item">📅 省级: 2026年1月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A202表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物遥感测量和对地调查样方自然地块调查表</h3>
-                                <p class="task-content">秋冬播面积</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年1月25日前</span>
-                                <span class="date-item">📅 省级: 2026年2月10日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+  <div class="hero">
+    <h1>🌾 农业调查任务时间表</h1>
+    <p>按省份查看年度任务时间；紧急任务每日提醒，非紧急任务每周汇总</p>
+  </div>
 
-                <div class="month-section">
-                    <h2 class="month-title">📅 2月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年2月26日前</span>
-                                <span class="date-item">📅 省级: 2026年2月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A401表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农户种植意向调查表</h3>
-                                <p class="task-content">全年种植意向</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年2月28日前</span>
-                                <span class="date-item">📅 省级: 2026年3月10日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 3月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M201表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格基层表</h3>
-                                <p class="task-content">一季度农产品价格数据</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 有关市县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年3月20日前</span>
-                                <span class="date-item">📅 省级: 2026年3月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M402表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格指数</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年3月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">3月中旬冬小麦长势测量结果及相关报告</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年3月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年3月26日前</span>
-                                <span class="date-item">📅 省级: 2026年3月26日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 4月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">4月中旬冬小麦长势测量结果及相关报告</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年4月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年4月26日前</span>
-                                <span class="date-item">📅 省级: 2026年4月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A202表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物遥感测量和对地调查样方自然地块调查表</h3>
-                                <p class="task-content">早稻播种面积</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年4月30日前</span>
-                                <span class="date-item">📅 省级: 2026年5月15日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 5月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A204表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物预计产量卡片</h3>
-                                <p class="task-content">夏收粮食预计产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年5月15日前</span>
-                                <span class="date-item">📅 省级: 2026年5月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年5月26日前</span>
-                                <span class="date-item">📅 省级: 2026年5月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">冬小麦空间分布测量结果</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年5月30日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 6月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A205表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产量抽样调查放样实测作物卡片</h3>
-                                <p class="task-content">夏收粮食实际产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年6月10日前</span>
-                                <span class="date-item">📅 省级: 2026年6月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A207表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物非放样实测卡片</h3>
-                                <p class="task-content">夏收粮食实际产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年6月10日前</span>
-                                <span class="date-item">📅 省级: 2026年6月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A402表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">粮食作物生产情况季节报表</h3>
-                                <p class="task-content">夏收粮食实际产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年6月10日前</span>
-                                <span class="date-item">📅 省级: 2026年6月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M201表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格基层表</h3>
-                                <p class="task-content">二季度农产品价格数据</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 有关市县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年6月20日前</span>
-                                <span class="date-item">📅 省级: 2026年6月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M402表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格指数</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年6月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年6月26日前</span>
-                                <span class="date-item">📅 省级: 2026年6月26日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 7月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M202表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗基层表</h3>
-                                <p class="task-content">夏粮、夏油</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月2日前</span>
-                                <span class="date-item">📅 省级: 2026年7月10日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card urgent">
-                            <div class="card-header">
-                                <span class="table-no">M202表</span>
-                                <span class="badge urgent">紧急</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗基层表</h3>
-                                <p class="task-content">畜牧业半年报</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 半年报</span>
-                                    <span class="meta-item">🏢 全部县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月5日前</span>
-                                <span class="date-item">📅 省级: 2026年7月10日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M101表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">样本单位基本情况表</h3>
-                                <p class="task-content">夏粮、夏油、畜牧业</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 年报</span>
-                                    <span class="meta-item">🏢 全部县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月2日前</span>
-                                <span class="date-item">📅 省级: 2026年7月15日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M403表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗</h3>
-                                <p class="task-content">夏粮、夏油</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月2日前</span>
-                                <span class="date-item">📅 省级: 2026年7月15日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card urgent">
-                            <div class="card-header">
-                                <span class="table-no">M403表</span>
-                                <span class="badge urgent">紧急</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗</h3>
-                                <p class="task-content">畜牧业半年报</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 半年报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月5日前</span>
-                                <span class="date-item">📅 省级: 2026年7月10日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card urgent">
-                            <div class="card-header">
-                                <span class="table-no">A204表</span>
-                                <span class="badge urgent">紧急</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物预计产量卡片</h3>
-                                <p class="task-content">早稻预计产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月10日前</span>
-                                <span class="date-item">📅 省级: 2026年7月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card warning">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                <span class="badge warning">即将到期</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">7月中旬中稻和一季晚稻长势测量结果及相关报告</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年7月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card warning">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                <span class="badge warning">即将到期</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">7月中旬玉米长势测量结果及相关报告</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年7月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card warning">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                <span class="badge warning">即将到期</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月26日前</span>
-                                <span class="date-item">📅 省级: 2026年7月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card warning">
-                            <div class="card-header">
-                                <span class="table-no">A205表</span>
-                                <span class="badge warning">即将到期</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产量抽样调查放样实测作物卡片</h3>
-                                <p class="task-content">早稻实际产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月31日前</span>
-                                <span class="date-item">📅 省级: 2026年8月10日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card warning">
-                            <div class="card-header">
-                                <span class="table-no">A402表</span>
-                                <span class="badge warning">即将到期</span>
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">粮食作物生产情况季节报表</h3>
-                                <p class="task-content">早稻实际产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年7月31日前</span>
-                                <span class="date-item">📅 省级: 2026年8月10日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 8月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M202表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗基层表</h3>
-                                <p class="task-content">早稻</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年8月10日前</span>
-                                <span class="date-item">📅 省级: 2026年8月15日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M403表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗</h3>
-                                <p class="task-content">早稻</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年8月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A202表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物遥感测量和对地调查样方自然地块调查表</h3>
-                                <p class="task-content">春播、夏播面积</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年8月10日前</span>
-                                <span class="date-item">📅 省级: 2026年8月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">8月中旬中稻和一季晚稻长势测量结果及相关报告</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年8月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">8月中旬玉米长势测量结果及相关报告</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年8月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年8月26日前</span>
-                                <span class="date-item">📅 省级: 2026年8月26日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 9月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A204表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物预计产量卡片</h3>
-                                <p class="task-content">秋收粮食预计产量，复合种植和再生稻相关指标</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年9月10日前</span>
-                                <span class="date-item">📅 省级: 2026年9月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M201表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格基层表</h3>
-                                <p class="task-content">三季度农产品价格数据</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 有关市县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年9月20日前</span>
-                                <span class="date-item">📅 省级: 2026年9月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M402表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格指数</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年9月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">中稻和一季晚稻空间分布测量结果</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年9月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">玉米空间分布测量结果</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年9月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年9月26日前</span>
-                                <span class="date-item">📅 省级: 2026年9月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A401表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农户种植意向调查表</h3>
-                                <p class="task-content">秋冬播种植意向</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年9月20日前</span>
-                                <span class="date-item">📅 省级: 2026年9月30日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 10月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A201表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物遥感测量和对地调查样方自然地块登记表</h3>
-                                <p class="task-content">自然地块信息</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年10月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A413表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农作物种植空间分布和长势测量表</h3>
-                                <p class="task-content">全面测量用数据</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年10月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年10月26日前</span>
-                                <span class="date-item">📅 省级: 2026年10月26日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 11月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A205表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产量抽样调查放样实测作物卡片</h3>
-                                <p class="task-content">秋收粮食实际产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年11月5日前</span>
-                                <span class="date-item">📅 省级: 2026年11月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A207表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农作物非放样实测卡片</h3>
-                                <p class="task-content">秋收粮食实际产量</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年11月5日前</span>
-                                <span class="date-item">📅 省级: 2026年11月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A402表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">粮食作物生产情况季节报表</h3>
-                                <p class="task-content">秋收粮食实际产量，复合种植和再生稻相关指标</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部调查县（市、区）</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年11月5日前</span>
-                                <span class="date-item">📅 省级: 2026年11月20日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M202表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗基层表</h3>
-                                <p class="task-content">棉花、秋粮</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 全部县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年11月20日前</span>
-                                <span class="date-item">📅 省级: 2026年11月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年11月26日前</span>
-                                <span class="date-item">📅 省级: 2026年11月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M403表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">主要农产品中间消耗</h3>
-                                <p class="task-content">棉花、秋粮</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年11月30日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="month-section">
-                    <h2 class="month-title">📅 12月</h2>
-                    <div class="tasks-grid">
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M201表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格基层表</h3>
-                                <p class="task-content">四季度农产品价格数据</p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 有关市县调查队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年12月20日前</span>
-                                <span class="date-item">📅 省级: 2026年12月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M402表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格指数</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年12月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M402表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品生产者价格指数</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 年报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: ——</span>
-                                <span class="date-item">📅 省级: 2026年12月25日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">M405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">农产品集贸市场价格</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 月报</span>
-                                    <span class="meta-item">🏢 抽中县队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 2026年12月26日前</span>
-                                <span class="date-item">📅 省级: 2026年12月26日前</span>
-                            </div>
-                        </div>
-                        <div class="task-card">
-                            <div class="card-header">
-                                <span class="table-no">A405表</span>
-                                
-                            </div>
-                            <div class="card-body">
-                                <h3 class="task-title">产粮大县粮食作物生产情况</h3>
-                                <p class="task-content"></p>
-                                <div class="task-meta">
-                                    <span class="meta-item">📊 季节报</span>
-                                    <span class="meta-item">🏢 总队</span>
-                                </div>
-                            </div>
-                            <div class="card-footer">
-                                <span class="date-item">📅 市县: 市县免报</span>
-                                <span class="date-item">📅 省级: 2026年12月30日前</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-        </div>
-        
-        <div class="footer">
-            <p>🌱 数据来源: 2026年农业调查任务标准时间表</p>
-            <p>💡 提示: 红色标记为7天内紧急任务，黄色为30天内即将到期任务</p>
-            <p>🔗 GitHub: <a href="https://github.com/zyp101/agri-survey-reminder" style="color: white;">agri-survey-reminder</a></p>
-        </div>
+  <div class="panel">
+    <div class="toolbar">
+      <label for="provinceSelect">选择省份</label>
+      <select id="provinceSelect" class="grow"></select>
+      <span id="todayLabel" class="pill"></span>
     </div>
+    <div id="summary" class="summary"></div>
+  </div>
+
+  <div id="status" class="panel">正在加载任务数据……</div>
+
+  <div class="panel" id="subscribePanel">
+    <h3 style="margin:0 0 12px;font-size:18px">订阅任务提醒</h3>
+    <form id="subscribeForm" class="subscribe" novalidate>
+      <div class="field">
+        <label for="subEmail">邮箱</label>
+        <input id="subEmail" name="email" type="email" autocomplete="email" placeholder="name@example.com" required>
+      </div>
+      <div class="field">
+        <label for="subProvince">订阅省份</label>
+        <select id="subProvince" name="province" required></select>
+      </div>
+      <div class="field">
+        <label>&nbsp;</label>
+        <button id="subscribeBtn" type="submit">提交订阅</button>
+      </div>
+      <input id="honeypot" name="website" type="text" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true">
+    </form>
+    <div id="subscribeMsg" class="msg"></div>
+    <div class="hint">
+      订阅后：7 天内截止的紧急任务每日提醒；8–90 天内任务每周汇总一次。退订请使用邮件底部链接。
+    </div>
+  </div>
+
+  <div id="content"></div>
+
+  <div class="footer">
+    <div>数据来源：Supabase 数据库 · 页面由 CNB 自动构建到 GitHub Pages</div>
+    <div>当前为月日循环数据，每年自动计算，不需要每年重录。</div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="data.js"></script>
+<script>
+(function () {
+  const CFG = window.APP_CONFIG || {};
+  const state = {
+    data: { provinces: [], tasks: [], province_schedules: [] },
+    selectedProvince: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+
+  function getTodayShanghai() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    const obj = {};
+    parts.forEach(p => { if (p.type !== 'literal') obj[p.type] = p.value; });
+    return { y: Number(obj.year), m: Number(obj.month), d: Number(obj.day) };
+  }
+
+  function todayUTC() {
+    const t = getTodayShanghai();
+    return new Date(Date.UTC(t.y, t.m - 1, t.d));
+  }
+
+  function parseMd(value) {
+    if (!value) return null;
+    const m = String(value).trim().match(/^(\d{1,2})-(\d{1,2})$/);
+    if (!m) return null;
+    const month = Number(m[1]), day = Number(m[2]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return { month, day };
+  }
+
+  function safeDate(year, month, day) {
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+      if (month === 2 && day === 29) return new Date(Date.UTC(year, 1, 28));
+      return null;
+    }
+    return dt;
+  }
+
+  function nextOccurrence(md, today) {
+    const p = parseMd(md);
+    if (!p) return null;
+    for (const year of [today.getUTCFullYear(), today.getUTCFullYear() + 1]) {
+      const d = safeDate(year, p.month, p.day);
+      if (d && d >= today) return d;
+    }
+    return null;
+  }
+
+  function formatDateCN(d) {
+    if (!d) return '——';
+    return `${d.getUTCFullYear()}年${String(d.getUTCMonth() + 1).padStart(2, '0')}月${String(d.getUTCDate()).padStart(2, '0')}日`;
+  }
+
+  function formatMdCN(md) {
+    const p = parseMd(md);
+    return p ? `${p.month}月${p.day}日` : '——';
+  }
+
+  function daysLabel(days) {
+    if (days === 0) return '今天截止';
+    if (days <= 7) return `${days} 天后截止（紧急）`;
+    return `${days} 天后截止`;
+  }
+
+  function normalize(data) {
+    const provinces = (data.provinces || []).map(p => ({ ...p, id: Number(p.id), active: p.active !== false, sort_order: Number(p.sort_order || 100) }))
+      .filter(p => p.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const tasks = (data.tasks || []).map(t => ({ ...t, id: Number(t.id), sort_order: Number(t.sort_order || 100), active: t.active !== false }))
+      .filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const schedules = (data.province_schedules || []).map(s => ({ ...s, province_id: Number(s.province_id), task_id: Number(s.task_id) }));
+    return { provinces, tasks, province_schedules: schedules };
+  }
+
+  async function loadFallback() {
+    const resp = await fetch('data.json', { cache: 'no-store' });
+    if (!resp.ok) throw new Error('data.json 加载失败');
+    return normalize(await resp.json());
+  }
+
+  async function fetchSupabase() {
+    if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) throw new Error('未配置 Supabase');
+    const headers = { apikey: CFG.supabaseAnonKey, Authorization: `Bearer ${CFG.supabaseAnonKey}` };
+    const base = CFG.supabaseUrl.replace(/\/$/, '');
+    const query = async (path) => {
+      const r = await fetch(`${base}/rest/v1/${path}`, { headers });
+      if (!r.ok) throw new Error(`Supabase ${r.status}`);
+      return r.json();
+    };
+    const [provinces, tasks, schedules] = await Promise.all([
+      query('provinces?select=*&active=eq.true&order=sort_order.asc,id.asc'),
+      query('tasks?select=*&active=eq.true&order=sort_order.asc,id.asc'),
+      query('province_schedules?select=*&order=province_id.asc,task_id.asc')
+    ]);
+    return normalize({ provinces, tasks, province_schedules: schedules });
+  }
+
+  function populateProvinceSelects() {
+    const main = $('provinceSelect');
+    const sub = $('subProvince');
+    const options = state.data.provinces.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+    main.innerHTML = options;
+    sub.innerHTML = options;
+    if (state.selectedProvince == null && state.data.provinces.length) {
+      state.selectedProvince = state.data.provinces[0].id;
+    }
+    if (state.selectedProvince != null) {
+      main.value = String(state.selectedProvince);
+      sub.value = String(state.selectedProvince);
+    }
+  }
+
+  function buildViews(provinceId) {
+    const taskById = new Map(state.data.tasks.map(t => [Number(t.id), t]));
+    const scheduleMap = new Map();
+    state.data.province_schedules.forEach(s => {
+      if (Number(s.province_id) === Number(provinceId)) scheduleMap.set(Number(s.task_id), s);
+    });
+    const today = todayUTC();
+    const out = [];
+    for (const task of state.data.tasks) {
+      const schedule = scheduleMap.get(Number(task.id)) || {};
+      const cityMd = schedule.city_md || task.default_city_md || null;
+      const provinceMd = schedule.province_md || task.default_province_md || null;
+      const exempt = schedule.exempt_override != null ? Boolean(schedule.exempt_override) : Boolean(task.exempt);
+      const base = {
+        task, schedule, cityMd, provinceMd, exempt,
+        table_no: task.table_no || '', name: task.name || '', content: task.content || '',
+        period: task.period || '', unit: task.unit || '', note: schedule.note || '',
+        deadline: null, days_left: null
+      };
+      if (exempt) { base.kind = 'exempt'; out.push(base); continue; }
+      const deadline = nextOccurrence(cityMd || provinceMd, today);
+      if (!deadline) continue;
+      const days = Math.round((deadline - today) / 86400000);
+      if (days < 0 || days > 90) continue;
+      base.deadline = deadline;
+      base.days_left = days;
+      base.kind = days <= 7 ? 'urgent' : 'upcoming';
+      out.push(base);
+    }
+    out.sort((a, b) => {
+      if (!a.deadline && !b.deadline) return 0;
+      if (!a.deadline) return 1;
+      if (!b.deadline) return -1;
+      return a.deadline - b.deadline;
+    });
+    return out;
+  }
+
+  function cardHtml(v, overrideBadge) {
+    const cls = v.kind === 'urgent' ? 'urgent' : (v.kind === 'exempt' ? 'exempt' : (v.days_left <= 30 ? 'warning' : 'normal'));
+    const badgeCls = v.kind === 'urgent' ? 'red' : (v.kind === 'exempt' ? '' : (v.days_left <= 30 ? 'amber' : 'blue'));
+    const badge = overrideBadge || (v.kind === 'urgent' ? (v.days_left === 0 ? '今天截止' : '紧急') : (v.kind === 'exempt' ? '免报' : (v.days_left <= 30 ? '即将到期' : '未来任务')));
+    const meta = [v.period, v.unit].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+    const dates = v.kind === 'exempt'
+      ? '<div class="dates">该任务标记为免报</div>'
+      : `<div class="dates">
+           <div><strong>截止：</strong>${esc(formatDateCN(v.deadline))}（${esc(daysLabel(v.days_left))}）</div>
+           <div>市县上报：${esc(formatMdCN(v.cityMd))}　省级上报：${esc(formatMdCN(v.provinceMd))}</div>
+         </div>`;
+    return `<div class="card ${cls}">
+      <div class="card-head"><span class="table-no">${esc(v.table_no)}</span><span class="badge ${badgeCls}">${esc(badge)}</span></div>
+      <div class="card-body">
+        <h3>${esc(v.name)}</h3>
+        ${v.content ? `<p class="content">${esc(v.content)}</p>` : ''}
+        ${meta ? `<div class="meta">${meta}</div>` : ''}
+        ${dates}
+        ${v.note ? `<div class="note">备注：${esc(v.note)}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    const status = $('status');
+    const content = $('content');
+    const summary = $('summary');
+    const province = state.data.provinces.find(p => p.id === Number(state.selectedProvince));
+    const now = getTodayShanghai();
+    $('todayLabel').textContent = `今天：${now.y}年${String(now.m).padStart(2,'0')}月${String(now.d).padStart(2,'0')}日`;
+    if (!province) {
+      status.textContent = '暂无启用的省份，请先在管理后台新增省份。';
+      content.innerHTML = '';
+      summary.innerHTML = '';
+      return;
+    }
+    const views = buildViews(province.id);
+    const urgent = views.filter(v => v.kind === 'urgent');
+    const upcoming = views.filter(v => v.kind === 'upcoming');
+    const exempt = views.filter(v => v.kind === 'exempt');
+    status.classList.add('hidden');
+    summary.innerHTML = `
+      <span class="pill">${esc(province.name)}</span>
+      <span class="pill red">7 天内紧急 ${urgent.length} 项</span>
+      <span class="pill amber">8–90 天内 ${upcoming.length} 项</span>
+      <span class="pill gray">免报 ${exempt.length} 项</span>`;
+
+    let html = '';
+    if (urgent.length) {
+      html += `<h2 class="section-title">🔴 7 天内紧急任务</h2><div class="grid">${urgent.map(v => cardHtml(v)).join('')}</div>`;
+    }
+    if (upcoming.length) {
+      html += `<h2 class="section-title">📅 未来 8–90 天任务</h2><div class="grid">${upcoming.map(v => cardHtml(v)).join('')}</div>`;
+    }
+    if (!urgent.length && !upcoming.length) {
+      html += '<div class="panel">未来 90 天内没有即将到期的任务。</div>';
+    }
+    if (exempt.length) {
+      html += `<h2 class="section-title">⚪ 免报任务</h2><div class="grid">${exempt.map(v => cardHtml(v)).join('')}</div>`;
+    }
+    content.innerHTML = html;
+  }
+
+  function setSubscribeMsg(text, ok) {
+    const el = $('subscribeMsg');
+    el.textContent = text;
+    el.className = 'msg ' + (ok ? 'ok' : 'err');
+  }
+
+  async function handleSubscribe(evt) {
+    evt.preventDefault();
+    const email = $('subEmail').value.trim();
+    const provinceId = Number($('subProvince').value);
+    const honeypot = $('honeypot').value;
+    if (!email) return setSubscribeMsg('请输入邮箱。', false);
+    if (!provinceId) return setSubscribeMsg('请选择省份。', false);
+    if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) {
+      return setSubscribeMsg('订阅服务尚未配置（缺少 Supabase 配置）。', false);
+    }
+    const btn = $('subscribeBtn');
+    btn.disabled = true;
+    btn.textContent = '提交中…';
+    try {
+      const base = CFG.supabaseUrl.replace(/\/$/, '');
+      const resp = await fetch(`${base}/rest/v1/rpc/subscribe_task_reminder`, {
+        method: 'POST',
+        headers: {
+          apikey: CFG.supabaseAnonKey,
+          Authorization: `Bearer ${CFG.supabaseAnonKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ p_email: email, p_province_id: provinceId, p_honeypot: honeypot })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
+      setSubscribeMsg('订阅成功。紧急任务每日提醒，非紧急任务每周汇总一次。', true);
+      $('subEmail').value = '';
+    } catch (err) {
+      setSubscribeMsg(err.message || '订阅失败，请稍后重试。', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '提交订阅';
+    }
+  }
+
+  async function init() {
+    $('provinceSelect').addEventListener('change', (e) => {
+      state.selectedProvince = Number(e.target.value);
+      $('subProvince').value = e.target.value;
+      render();
+    });
+    $('subProvince').addEventListener('change', (e) => {
+      state.selectedProvince = Number(e.target.value);
+      $('provinceSelect').value = e.target.value;
+      render();
+    });
+    $('subscribeForm').addEventListener('submit', handleSubscribe);
+
+    try {
+      // 优先读取实时的 Supabase；不可用时退回 data.js / data.json 快照，保证页面可看
+      // （本地 file:// 直接打开时 fetch 本地 JSON 常被拦截，data.js 由 build_site 生成）。
+      let data = null;
+      try { data = await fetchSupabase(); } catch (e) { /* fall through */ }
+      if (!data && window.APP_DATA_FALLBACK) data = normalize(window.APP_DATA_FALLBACK);
+      if (!data) data = await loadFallback();
+      state.data = data;
+      populateProvinceSelects();
+      render();
+    } catch (err) {
+      $('status').textContent = '加载失败：' + (err.message || String(err));
+    }
+  }
+
+  init();
+})();
+</script>
 </body>
 </html>

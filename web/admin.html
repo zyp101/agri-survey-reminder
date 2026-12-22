@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>农业调查任务管理后台</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #f3f4f6; color: #111827; }
+  .topbar { background: #312e81; color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .topbar a { color: #fff; text-decoration: none; font-size: 14px; }
+  .topbar .right { display: flex; gap: 12px; align-items: center; font-size: 14px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 50px; }
+  .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.06); padding: 18px; margin-bottom: 16px; }
+  h1 { margin: 0 0 16px; font-size: 22px; }
+  h2 { margin: 0 0 14px; font-size: 18px; }
+  h3 { margin: 18px 0 10px; font-size: 16px; }
+  .login-card { max-width: 420px; margin: 70px auto; }
+  .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+  .field label { font-size: 13px; color: #374151; font-weight: 700; }
+  input, select, textarea { width: 100%; border: 1px solid #d1d5db; border-radius: 8px; padding: 9px 10px; font-size: 14px; font-family: inherit; background: #fff; }
+  textarea { min-height: 60px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid #c7d2fe; border-color: #4f46e5; }
+  button { border: 0; border-radius: 8px; padding: 9px 14px; font-size: 14px; font-weight: 700; cursor: pointer; background: #4f46e5; color: #fff; }
+  button:hover { background: #4338ca; }
+  button.secondary { background: #e5e7eb; color: #111827; }
+  button.secondary:hover { background: #d1d5db; }
+  button.danger { background: #dc2626; }
+  button.small { padding: 5px 9px; font-size: 12px; }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .tabs button { background: #e5e7eb; color: #374151; }
+  .tabs button.active { background: #4f46e5; color: #fff; }
+  .table-wrap { overflow-x: auto; border: 1px solid #e5e7eb; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: top; }
+  th { background: #f9fafb; color: #374151; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .muted { color: #6b7280; font-size: 12px; }
+  .tag { display: inline-block; font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; }
+  .tag.on { background: #dcfce7; color: #166534; }
+  .tag.off { background: #fee2e2; color: #991b1b; }
+  .msg { min-height: 20px; font-size: 14px; margin-top: 8px; }
+  .msg.ok { color: #166534; }
+  .msg.err { color: #b91c1c; }
+  .hidden { display: none !important; }
+  .hint { font-size: 12px; color: #6b7280; line-height: 1.7; margin-top: 8px; }
+  .split { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  @media (max-width: 760px) { .row-2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div><strong>农业调查任务管理后台</strong></div>
+  <div class="right">
+    <a href="index.html">← 返回展示页</a>
+    <span id="userLabel"></span>
+    <button id="logoutBtn" class="secondary small hidden" type="button">退出</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="configError" class="card hidden">
+    <h2>后台尚未配置</h2>
+    <p>缺少 Supabase 配置。请先设置 CNB 环境变量并重新构建站点。</p>
+  </div>
+
+  <div id="loginCard" class="card login-card">
+    <h1>管理员登录</h1>
+    <form id="loginForm">
+      <div class="field"><label for="loginEmail">管理员邮箱</label><input id="loginEmail" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="loginPassword">密码</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
+      <div class="actions"><button id="loginBtn" type="submit">登录</button></div>
+      <div id="loginMsg" class="msg"></div>
+    </form>
+    <div class="hint">管理员账号在 Supabase Authentication 中创建，邮箱需加入数据库表 <code>app_admins</code>。</div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="tabs" id="tabs">
+      <button type="button" data-tab="provinces" class="active">省份管理</button>
+      <button type="button" data-tab="tasks">任务库</button>
+      <button type="button" data-tab="schedules">分省时间</button>
+      <button type="button" data-tab="subscribers">订阅者</button>
+      <button type="button" data-tab="logs">发送记录</button>
+    </div>
+
+    <section id="tab-provinces" class="tab-panel">
+      <div class="card">
+        <h2>新增 / 编辑省份</h2>
+        <form id="provinceForm">
+          <input id="provinceEditId" type="hidden">
+          <div class="row">
+            <div class="field"><label for="provinceName">省份名称</label><input id="provinceName" placeholder="例如：安徽省" required></div>
+            <div class="field"><label for="provinceCode">省份代码</label><input id="provinceCode" placeholder="例如：AH"></div>
+            <div class="field"><label for="provinceSort">排序</label><input id="provinceSort" type="number" value="100"></div>
+            <div class="field"><label>状态</label><label style="display:flex;gap:6px;align-items:center;height:38px"><input id="provinceActive" type="checkbox" checked style="width:auto"> 启用</label></div>
+          </div>
+          <div class="actions">
+            <button type="submit">保存省份</button>
+            <button type="button" class="secondary" id="provinceResetBtn">清空表单</button>
+          </div>
+          <div id="provinceMsg" class="msg"></div>
+        </form>
+      </div>
+      <div class="card">
+        <div class="split"><h2>省份列表</h2><span class="muted" id="provinceCount"></span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>ID</th><th>名称</th><th>代码</th><th>排序</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="provinceBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section id="tab-tasks" class="tab-panel hidden">
+      <div class="card">
+        <h2>新增 / 编辑任务</h2>
+        <form id="taskForm">
+          <input id="taskEditId" type="hidden">
+          <div class="row">
+            <div class="field"><label for="taskTableNo">表号</label><input id="taskTableNo" placeholder="例如：A204表"></div>
+            <div class="field"><label for="taskName">任务名称</label><input id="taskName" placeholder="例如：农作物预计产量卡片" required></div>
+            <div class="field"><label for="taskPeriod">期别</label><input id="taskPeriod" placeholder="例如：季节报"></div>
+            <div class="field"><label for="taskTableType">表式</label><input id="taskTableType" placeholder="例如：基层定报表式"></div>
+            <div class="field"><label for="taskUnit">报送单位</label><input id="taskUnit" placeholder="例如：全部调查县（市、区）"></div>
+            <div class="field"><label for="taskSort">排序</label><input id="taskSort" type="number" value="100"></div>
+          </div>
+          <div class="field"><label for="taskContent">调查内容 / 报送内容</label><textarea id="taskContent" placeholder="任务说明"></textarea></div>
+          <div class="row">
+            <div class="field"><label for="taskCityMd">默认市县截止（MM-DD）</label><input id="taskCityMd" placeholder="07-20"></div>
+            <div class="field"><label for="taskProvinceMd">默认省级截止（MM-DD）</label><input id="taskProvinceMd" placeholder="07-25"></div>
+            <div class="field"><label>标记</label><label style="display:flex;gap:12px;align-items:center;height:38px"><span><input id="taskExempt" type="checkbox" style="width:auto"> 免报</span><span><input id="taskActive" type="checkbox" checked style="width:auto"> 启用</span></label></div>
+          </div>
+          <div class="actions">
+            <button type="submit">保存任务</button>
+            <button type="button" class="secondary" id="taskResetBtn">清空表单</button>
+          </div>
+          <div id="taskMsg" class="msg"></div>
+        </form>
+        <div class="hint">日期只填月日（如 <code>07-20</code>），不要填年份；每年自动循环。提醒截止日默认优先取市县时间，市县为空时取省级时间。</div>
+      </div>
+      <div class="card">
+        <div class="split">
+          <h2>任务库</h2>
+          <div class="actions"><input id="taskSearch" placeholder="搜索表号/任务名称" style="width:220px"><span class="muted" id="taskCount"></span></div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>ID</th><th>表号</th><th>任务名称</th><th>期别</th><th>市县 / 省级默认</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="taskBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section id="tab-schedules" class="tab-panel hidden">
+      <div class="card">
+        <div class="split">
+          <h2>分省时间维护</h2>
+          <div class="actions">
+            <select id="scheduleProvince" style="min-width:180px"></select>
+            <button type="button" class="secondary" id="fillDefaultsBtn">载入默认值</button>
+            <button type="button" id="saveSchedulesBtn">保存本省覆盖</button>
+          </div>
+        </div>
+        <div class="hint">留空表示继承任务库默认时间；“免报覆盖”选“继承”表示沿用任务库。修改后保存即可，页面和邮件按该省时间生效。</div>
+        <div id="scheduleMsg" class="msg"></div>
+        <div class="table-wrap" style="margin-top:10px"><table>
+          <thead><tr><th>表号</th><th>任务名称</th><th>默认市县 / 省级</th><th>市县覆盖</th><th>省级覆盖</th><th>免报覆盖</th><th>备注</th></tr></thead>
+          <tbody id="scheduleBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section id="tab-subscribers" class="tab-panel hidden">
+      <div class="card">
+        <div class="split"><h2>订阅者</h2><div class="actions"><button type="button" class="secondary" id="refreshSubsBtn">刷新</button><span class="muted" id="subCount"></span></div></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>ID</th><th>邮箱</th><th>省份</th><th>状态</th><th>周报日</th><th>订阅时间</th><th>退订时间</th></tr></thead>
+          <tbody id="subscriberBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section id="tab-logs" class="tab-panel hidden">
+      <div class="card">
+        <div class="split"><h2>最近发送记录</h2><div class="actions"><button type="button" class="secondary" id="refreshLogsBtn">刷新</button></div></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>日期</th><th>邮箱</th><th>类型</th><th>状态</th><th>消息 ID</th><th>错误</th></tr></thead>
+          <tbody id="logBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  const CFG = window.APP_CONFIG || {};
+  const base = (CFG.supabaseUrl || '').replace(/\/$/, '');
+  const anonKey = CFG.supabaseAnonKey || '';
+  const state = {
+    token: sessionStorage.getItem('agri_admin_token') || '',
+    email: sessionStorage.getItem('agri_admin_email') || '',
+    provinces: [], tasks: [], schedules: [],
+    editingProvinceId: null, editingTaskId: null,
+    activeTab: 'provinces'
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+
+  function msg(id, text, ok) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'msg ' + (ok ? 'ok' : 'err');
+  }
+
+  function setLoggedIn(loggedIn) {
+    $('loginCard').classList.toggle('hidden', loggedIn);
+    $('app').classList.toggle('hidden', !loggedIn);
+    $('logoutBtn').classList.toggle('hidden', !loggedIn);
+    $('userLabel').textContent = loggedIn ? state.email : '';
+  }
+
+  async function api(path, options = {}) {
+    const headers = Object.assign({
+      apikey: anonKey,
+      Authorization: `Bearer ${state.token || anonKey}`,
+      'Content-Type': 'application/json'
+    }, options.headers || {});
+    const resp = await fetch(base + path, { ...options, headers });
+    const text = await resp.text();
+    let data = null;
+    if (text) { try { data = JSON.parse(text); } catch (e) { data = text; } }
+    if (resp.status === 401) {
+      sessionStorage.removeItem('agri_admin_token');
+      state.token = '';
+      setLoggedIn(false);
+      throw new Error('登录已过期，请重新登录。');
+    }
+    if (!resp.ok) {
+      const m = data && (data.message || data.error_description || data.hint || data.details);
+      throw new Error(m || `请求失败（${resp.status}）`);
+    }
+    return data;
+  }
+
+  function authHeaders(token) {
+    return { apikey: anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  }
+
+  async function login(email, password) {
+    if (!base || !anonKey) throw new Error('缺少 Supabase 配置');
+    const resp = await fetch(`${base}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error_description || data.msg || data.error || '登录失败');
+    state.token = data.access_token;
+    state.email = (data.user && data.user.email) || email;
+    sessionStorage.setItem('agri_admin_token', state.token);
+    sessionStorage.setItem('agri_admin_email', state.email);
+    setLoggedIn(true);
+    await loadBaseData();
+  }
+
+  async function validateSession() {
+    if (!state.token) return false;
+    const resp = await fetch(`${base}/auth/v1/user`, { headers: authHeaders(state.token) });
+    if (!resp.ok) {
+      sessionStorage.removeItem('agri_admin_token');
+      state.token = '';
+      return false;
+    }
+    const user = await resp.json();
+    state.email = user.email || state.email;
+    return true;
+  }
+
+  async function loadBaseData() {
+    const [provinces, tasks, schedules] = await Promise.all([
+      api('/rest/v1/provinces?select=*&order=sort_order.asc,id.asc'),
+      api('/rest/v1/tasks?select=*&order=sort_order.asc,id.asc'),
+      api('/rest/v1/province_schedules?select=*&order=province_id.asc,task_id.asc')
+    ]);
+    state.provinces = provinces || [];
+    state.tasks = tasks || [];
+    state.schedules = schedules || [];
+    renderProvinces();
+    renderTasks();
+    renderScheduleProvinceSelect();
+    if (!state.provinces.length && !state.tasks.length) {
+      msg('provinceMsg', '未读取到数据：请确认当前登录邮箱已写入 app_admins，并在 Supabase 中启用了 RLS 策略。', false);
+    }
+  }
+
+  function renderProvinces() {
+    $('provinceCount').textContent = `共 ${state.provinces.length} 个`;
+    $('provinceBody').innerHTML = state.provinces.map(p => `
+      <tr>
+        <td>${esc(p.id)}</td>
+        <td>${esc(p.name)}</td>
+        <td>${esc(p.code || '')}</td>
+        <td>${esc(p.sort_order)}</td>
+        <td><span class="tag ${p.active ? 'on' : 'off'}">${p.active ? '启用' : '停用'}</span></td>
+        <td><div class="actions">
+          <button type="button" class="secondary small" onclick="editProvince(${Number(p.id)})">编辑</button>
+          <button type="button" class="secondary small" onclick="toggleProvince(${Number(p.id)}, ${p.active ? 'false' : 'true'})">${p.active ? '停用' : '启用'}</button>
+        </div></td>
+      </tr>`).join('') || '<tr><td colspan="6" class="muted">暂无省份</td></tr>';
+  }
+
+  window.editProvince = (id) => {
+    const p = state.provinces.find(x => Number(x.id) === Number(id));
+    if (!p) return;
+    state.editingProvinceId = Number(p.id);
+    $('provinceEditId').value = p.id;
+    $('provinceName').value = p.name || '';
+    $('provinceCode').value = p.code || '';
+    $('provinceSort').value = p.sort_order || 100;
+    $('provinceActive').checked = Boolean(p.active);
+    msg('provinceMsg', '', true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  window.toggleProvince = async (id, active) => {
+    try {
+      await api(`/rest/v1/provinces?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
+      await loadBaseData();
+      msg('provinceMsg', active ? '省份已启用。' : '省份已停用。', true);
+    } catch (e) { msg('provinceMsg', e.message, false); }
+  };
+
+  function resetProvinceForm() {
+    state.editingProvinceId = null;
+    $('provinceForm').reset();
+    $('provinceEditId').value = '';
+    $('provinceSort').value = 100;
+    $('provinceActive').checked = true;
+    msg('provinceMsg', '', true);
+  }
+
+  async function saveProvince(evt) {
+    evt.preventDefault();
+    const payload = {
+      name: $('provinceName').value.trim(),
+      code: $('provinceCode').value.trim() || null,
+      sort_order: Number($('provinceSort').value || 100),
+      active: $('provinceActive').checked
+    };
+    if (!payload.name) return msg('provinceMsg', '请输入省份名称。', false);
+    try {
+      if (state.editingProvinceId) {
+        await api(`/rest/v1/provinces?id=eq.${state.editingProvinceId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      } else {
+        await api('/rest/v1/provinces', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(payload) });
+      }
+      resetProvinceForm();
+      await loadBaseData();
+      msg('provinceMsg', '省份已保存。', true);
+    } catch (e) { msg('provinceMsg', e.message, false); }
+  }
+
+  function renderTasks() {
+    const q = ($('taskSearch').value || '').trim().toLowerCase();
+    const list = state.tasks.filter(t => !q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q));
+    $('taskCount').textContent = `显示 ${list.length} / ${state.tasks.length} 条`;
+    $('taskBody').innerHTML = list.map(t => `
+      <tr>
+        <td>${esc(t.id)}</td>
+        <td>${esc(t.table_no || '')}</td>
+        <td>${esc(t.name || '')}</td>
+        <td>${esc(t.period || '')}</td>
+        <td>${esc(t.default_city_md || '—')} / ${esc(t.default_province_md || '—')}</td>
+        <td><span class="tag ${t.exempt ? 'off' : (t.active ? 'on' : 'off')}">${t.exempt ? '免报' : (t.active ? '启用' : '停用')}</span></td>
+        <td><div class="actions">
+          <button type="button" class="secondary small" onclick="editTask(${Number(t.id)})">编辑</button>
+          <button type="button" class="secondary small" onclick="toggleTask(${Number(t.id)}, ${t.active ? 'false' : 'true'})">${t.active ? '停用' : '启用'}</button>
+        </div></td>
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">暂无任务</td></tr>';
+  }
+
+  window.editTask = (id) => {
+    const t = state.tasks.find(x => Number(x.id) === Number(id));
+    if (!t) return;
+    state.editingTaskId = Number(t.id);
+    $('taskEditId').value = t.id;
+    $('taskTableNo').value = t.table_no || '';
+    $('taskName').value = t.name || '';
+    $('taskContent').value = t.content || '';
+    $('taskPeriod').value = t.period || '';
+    $('taskTableType').value = t.table_type || '';
+    $('taskUnit').value = t.unit || '';
+    $('taskCityMd').value = t.default_city_md || '';
+    $('taskProvinceMd').value = t.default_province_md || '';
+    $('taskExempt').checked = Boolean(t.exempt);
+    $('taskActive').checked = Boolean(t.active);
+    $('taskSort').value = t.sort_order || 100;
+    msg('taskMsg', '', true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  window.toggleTask = async (id, active) => {
+    try {
+      await api(`/rest/v1/tasks?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
+      await loadBaseData();
+      msg('taskMsg', active ? '任务已启用。' : '任务已停用。', true);
+    } catch (e) { msg('taskMsg', e.message, false); }
+  };
+
+  function resetTaskForm() {
+    state.editingTaskId = null;
+    $('taskForm').reset();
+    $('taskEditId').value = '';
+    $('taskSort').value = 100;
+    $('taskActive').checked = true;
+    msg('taskMsg', '', true);
+  }
+
+  function validMd(value) {
+    if (!value) return true;
+    const m = String(value).match(/^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/);
+    if (!m) return false;
+    const month = Number(m[1]);
+    const day = Number(m[2]);
+    const maxDay = new Date(Date.UTC(2024, month, 0)).getUTCDate(); // 2024 为闰年，允许 02-29
+    return day <= maxDay;
+  }
+
+  async function saveTask(evt) {
+    evt.preventDefault();
+    const cityMd = $('taskCityMd').value.trim() || null;
+    const provinceMd = $('taskProvinceMd').value.trim() || null;
+    if (!validMd(cityMd) || !validMd(provinceMd)) return msg('taskMsg', '日期格式应为 MM-DD，例如 07-20。', false);
+    const payload = {
+      table_no: $('taskTableNo').value.trim(),
+      name: $('taskName').value.trim(),
+      content: $('taskContent').value.trim(),
+      period: $('taskPeriod').value.trim(),
+      table_type: $('taskTableType').value.trim(),
+      unit: $('taskUnit').value.trim(),
+      default_city_md: cityMd,
+      default_province_md: provinceMd,
+      exempt: $('taskExempt').checked,
+      active: $('taskActive').checked,
+      sort_order: Number($('taskSort').value || 100)
+    };
+    if (!payload.name) return msg('taskMsg', '请输入任务名称。', false);
+    try {
+      if (state.editingTaskId) {
+        await api(`/rest/v1/tasks?id=eq.${state.editingTaskId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      } else {
+        await api('/rest/v1/tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(payload) });
+      }
+      resetTaskForm();
+      await loadBaseData();
+      msg('taskMsg', '任务已保存。', true);
+    } catch (e) { msg('taskMsg', e.message, false); }
+  }
+
+  function renderScheduleProvinceSelect() {
+    const sel = $('scheduleProvince');
+    const current = sel.value;
+    sel.innerHTML = state.provinces.map(p => `<option value="${p.id}">${esc(p.name)}${p.active ? '' : '（停用）'}</option>`).join('');
+    if (current && state.provinces.some(p => String(p.id) === String(current))) sel.value = current;
+    renderScheduleTable();
+  }
+
+  function scheduleFor(provinceId, taskId) {
+    return state.schedules.find(s => Number(s.province_id) === Number(provinceId) && Number(s.task_id) === Number(taskId));
+  }
+
+  function renderScheduleTable() {
+    const pid = Number($('scheduleProvince').value);
+    const body = $('scheduleBody');
+    if (!pid) { body.innerHTML = '<tr><td colspan="7" class="muted">请先选择省份</td></tr>'; return; }
+    body.innerHTML = state.tasks.map(t => {
+      const s = scheduleFor(pid, t.id) || {};
+      const exemptVal = s.exempt_override === true ? 'true' : (s.exempt_override === false ? 'false' : '');
+      return `<tr data-task-id="${Number(t.id)}">
+        <td>${esc(t.table_no || '')}</td>
+        <td>${esc(t.name || '')}</td>
+        <td class="muted">${esc(t.default_city_md || '—')} / ${esc(t.default_province_md || '—')}</td>
+        <td><input class="sched-city" value="${esc(s.city_md || '')}" placeholder="${esc(t.default_city_md || '继承')}" style="min-width:92px"></td>
+        <td><input class="sched-province" value="${esc(s.province_md || '')}" placeholder="${esc(t.default_province_md || '继承')}" style="min-width:92px"></td>
+        <td><select class="sched-exempt" style="min-width:84px"><option value="" ${exemptVal === '' ? 'selected' : ''}>继承</option><option value="true" ${exemptVal === 'true' ? 'selected' : ''}>是</option><option value="false" ${exemptVal === 'false' ? 'selected' : ''}>否</option></select></td>
+        <td><input class="sched-note" value="${esc(s.note || '')}" placeholder="备注" style="min-width:140px"></td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="7" class="muted">暂无任务</td></tr>';
+  }
+
+  function fillDefaults() {
+    document.querySelectorAll('#scheduleBody tr[data-task-id]').forEach(row => {
+      const tid = Number(row.dataset.taskId);
+      const t = state.tasks.find(x => Number(x.id) === tid);
+      if (!t) return;
+      const city = row.querySelector('.sched-city');
+      const province = row.querySelector('.sched-province');
+      if (!city.value) city.value = t.default_city_md || '';
+      if (!province.value) province.value = t.default_province_md || '';
+    });
+    msg('scheduleMsg', '已把默认值填入空白格，点击“保存本省覆盖”才会生效。', true);
+  }
+
+  async function saveSchedules() {
+    try {
+      const pid = Number($('scheduleProvince').value);
+      if (!pid) return;
+      const rows = [];
+      document.querySelectorAll('#scheduleBody tr[data-task-id]').forEach(row => {
+        const tid = Number(row.dataset.taskId);
+        const city = row.querySelector('.sched-city').value.trim() || null;
+        const province = row.querySelector('.sched-province').value.trim() || null;
+        const exemptRaw = row.querySelector('.sched-exempt').value;
+        const note = row.querySelector('.sched-note').value.trim();
+        if (!validMd(city) || !validMd(province)) throw new Error(`任务 ${tid} 的日期格式应为 MM-DD`);
+        const existing = scheduleFor(pid, tid);
+        const hasValue = city || province || exemptRaw !== '' || note;
+        if (!hasValue && !existing) return;
+        rows.push({
+          province_id: pid,
+          task_id: tid,
+          city_md: city,
+          province_md: province,
+          exempt_override: exemptRaw === '' ? null : exemptRaw === 'true',
+          note
+        });
+      });
+      if (!rows.length) return msg('scheduleMsg', '没有需要保存的覆盖项。', true);
+      await api('/rest/v1/province_schedules?on_conflict=province_id,task_id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify(rows)
+      });
+      await loadBaseData();
+      msg('scheduleMsg', `已保存 ${rows.length} 条分省覆盖。`, true);
+    } catch (e) { msg('scheduleMsg', e.message, false); }
+  }
+
+  async function loadSubscribers() {
+    try {
+      const rows = await api('/rest/v1/subscribers?select=id,email,province_id,status,digest_weekday,created_at,unsubscribed_at&order=created_at.desc&limit=500');
+      const pmap = new Map(state.provinces.map(p => [Number(p.id), p.name]));
+      const active = rows.filter(r => r.status === 'active').length;
+      $('subCount').textContent = `共 ${rows.length} 条，活跃 ${active} 条`;
+      $('subscriberBody').innerHTML = rows.map(r => `
+        <tr>
+          <td>${esc(r.id)}</td><td>${esc(r.email)}</td><td>${esc(pmap.get(Number(r.province_id)) || r.province_id)}</td>
+          <td><span class="tag ${r.status === 'active' ? 'on' : 'off'}">${r.status === 'active' ? '已订阅' : '已退订'}</span></td>
+          <td>${esc(r.digest_weekday || '')}</td>
+          <td>${esc(r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
+          <td>${esc(r.unsubscribed_at ? new Date(r.unsubscribed_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
+        </tr>`).join('') || '<tr><td colspan="7" class="muted">暂无订阅者</td></tr>';
+    } catch (e) { $('subCount').textContent = e.message; }
+  }
+
+  async function loadLogs() {
+    try {
+      const rows = await api('/rest/v1/send_log?select=send_date,email,kind,status,message_id,error,created_at&order=created_at.desc&limit=100');
+      $('logBody').innerHTML = rows.map(r => `
+        <tr>
+          <td>${esc(r.send_date)}</td><td>${esc(r.email)}</td><td>${esc(r.kind)}</td>
+          <td><span class="tag ${r.status === 'sent' ? 'on' : 'off'}">${esc(r.status)}</span></td>
+          <td class="muted">${esc(r.message_id || '')}</td>
+          <td class="muted">${esc(r.error || '')}</td>
+        </tr>`).join('') || '<tr><td colspan="6" class="muted">暂无发送记录</td></tr>';
+    } catch (e) { $('logBody').innerHTML = `<tr><td colspan="6" class="muted">${esc(e.message)}</td></tr>`; }
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + tab));
+    if (tab === 'subscribers') loadSubscribers();
+    if (tab === 'logs') loadLogs();
+    if (tab === 'schedules') renderScheduleTable();
+  }
+
+  async function init() {
+    if (!base || !anonKey) {
+      $('loginCard').classList.add('hidden');
+      $('configError').classList.remove('hidden');
+      return;
+    }
+    $('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      msg('loginMsg', '登录中…', true);
+      $('loginBtn').disabled = true;
+      try {
+        await login($('loginEmail').value.trim(), $('loginPassword').value);
+        msg('loginMsg', '', true);
+      } catch (err) {
+        msg('loginMsg', err.message || '登录失败', false);
+      } finally { $('loginBtn').disabled = false; }
+    });
+    $('logoutBtn').addEventListener('click', () => {
+      sessionStorage.removeItem('agri_admin_token');
+      sessionStorage.removeItem('agri_admin_email');
+      state.token = ''; state.email = '';
+      setLoggedIn(false);
+      msg('loginMsg', '已退出登录。', true);
+    });
+    $('provinceForm').addEventListener('submit', saveProvince);
+    $('provinceResetBtn').addEventListener('click', resetProvinceForm);
+    $('taskForm').addEventListener('submit', saveTask);
+    $('taskResetBtn').addEventListener('click', resetTaskForm);
+    $('taskSearch').addEventListener('input', renderTasks);
+    $('scheduleProvince').addEventListener('change', renderScheduleTable);
+    $('fillDefaultsBtn').addEventListener('click', fillDefaults);
+    $('saveSchedulesBtn').addEventListener('click', saveSchedules);
+    $('refreshSubsBtn').addEventListener('click', loadSubscribers);
+    $('refreshLogsBtn').addEventListener('click', loadLogs);
+    document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+    if (state.token) {
+      const ok = await validateSession().catch(() => false);
+      if (ok) {
+        setLoggedIn(true);
+        try { await loadBaseData(); } catch (e) { msg('provinceMsg', e.message, false); }
+      } else { setLoggedIn(false); }
+    } else { setLoggedIn(false); }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

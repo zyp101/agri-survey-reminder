@@ -1,0 +1,43 @@
+# CNB 流水线：GitHub Pages 静态站点 + 每日 07:00 提醒
+# 说明：SECRETS 在 CNB 仓库的“密钥”中配置，不要写进本文件。
+# 需要的密钥：
+#   SUPABASE_URL、SUPABASE_SERVICE_ROLE_KEY、SUPABASE_ANON_KEY
+#   BREVO_API_KEY、BREVO_SENDER_EMAIL、BREVO_SENDER_NAME
+#   GH_PAGES_TOKEN（对 zyp101/zyp101.github.io 有 Contents 读写权限）
+#   PUBLIC_SITE_URL、PAGES_REPO、PAGES_BRANCH、MAX_DAILY_EMAILS
+
+main:
+  push:
+    - name: build-and-publish-site
+      docker:
+        image: python:3.12-slim
+      stages:
+        - name: install-dependencies
+          script: |
+            pip install --no-cache-dir -r requirements.txt
+        - name: build-site
+          script: |
+            python -m agri_reminder.build_site
+        - name: publish-pages
+          script: |
+            python -m agri_reminder.publish_pages
+
+  cron:
+    - name: daily-reminder
+      # 每天北京时间 07:00；代码内部使用 Asia/Shanghai 日期判断
+      cron: "0 7 * * *"
+      docker:
+        image: python:3.12-slim
+      stages:
+        - name: install-dependencies
+          script: |
+            pip install --no-cache-dir -r requirements.txt
+        - name: build-site-snapshot
+          script: |
+            python -m agri_reminder.build_site
+        - name: publish-pages
+          script: |
+            python -m agri_reminder.publish_pages
+        - name: send-daily-reminders
+          script: |
+            python -m agri_reminder.reminder

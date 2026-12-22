@@ -1,0 +1,114 @@
+import unittest
+from datetime import date
+
+from agri_reminder.render import render_email
+from agri_reminder.tasks import build_task_views, choose_email_kind, sort_candidates, split_views
+from agri_reminder.timeutil import next_occurrence
+
+
+class TimeUtilTests(unittest.TestCase):
+    def test_same_year_and_next_year(self):
+        self.assertEqual(next_occurrence("12-25", date(2026, 12, 22)), date(2026, 12, 25))
+        self.assertEqual(next_occurrence("07-20", date(2026, 12, 22)), date(2027, 7, 20))
+
+    def test_today_is_included(self):
+        self.assertEqual(next_occurrence("12-22", date(2026, 12, 22)), date(2026, 12, 22))
+
+    def test_leap_day_falls_back_in_non_leap_year(self):
+        self.assertEqual(next_occurrence("02-29", date(2026, 3, 1)), date(2027, 2, 28))
+
+    def test_invalid_md(self):
+        self.assertIsNone(next_occurrence("13-40", date(2026, 1, 1)))
+        self.assertIsNone(next_occurrence("02-30", date(2026, 1, 1)))
+        self.assertIsNone(next_occurrence("04-31", date(2026, 1, 1)))
+
+
+class TaskLogicTests(unittest.TestCase):
+    def setUp(self):
+        self.tasks = [
+            {
+                "id": 1,
+                "table_no": "A204表",
+                "name": "早稻产量预计",
+                "content": "早稻",
+                "period": "季节报",
+                "unit": "总队",
+                "exempt": False,
+                "default_city_md": "07-20",
+                "default_province_md": "07-25",
+                "sort_order": 1,
+                "active": True,
+            },
+            {
+                "id": 2,
+                "table_no": "A101表",
+                "name": "农户耕地流转",
+                "content": "",
+                "period": "年报",
+                "unit": "全部县",
+                "exempt": True,
+                "default_city_md": None,
+                "default_province_md": None,
+                "sort_order": 2,
+                "active": True,
+            },
+        ]
+
+    def test_schedule_override_and_exempt(self):
+        today = date(2026, 7, 18)
+        views = build_task_views(
+            self.tasks,
+            {1: {"city_md": "07-19", "province_md": None, "exempt_override": None}},
+            today,
+        )
+        urgent, nonurgent, exempt = split_views(views)
+        self.assertEqual(len(urgent), 1)
+        self.assertEqual(urgent[0]["deadline"], date(2026, 7, 19))
+        self.assertEqual(len(exempt), 1)
+
+        views2 = build_task_views(
+            self.tasks,
+            {1: {"exempt_override": True}},
+            today,
+        )
+        urgent2, nonurgent2, exempt2 = split_views(views2)
+        self.assertEqual(len(urgent2), 0)
+        self.assertEqual(len(exempt2), 2)
+
+    def test_weekly_choice(self):
+        today = date(2026, 12, 21)  # Monday
+        self.assertEqual(today.isoweekday(), 1)
+        urgent = [{"days_left": 2}]
+        nonurgent = [{"days_left": 20}]
+        self.assertEqual(choose_email_kind(urgent, nonurgent, today, 1), "urgent_weekly")
+        self.assertEqual(choose_email_kind(urgent, nonurgent, today, 2), "urgent")
+        self.assertEqual(choose_email_kind([], nonurgent, today, 1), "weekly")
+        self.assertIsNone(choose_email_kind([], nonurgent, today, 2))
+
+    def test_urgent_sorted_before_weekly(self):
+        candidates = [
+            {"kind": "weekly", "subscriber": {"id": 2}, "urgent": [], "nonurgent": [{"days_left": 10}]},
+            {"kind": "urgent", "subscriber": {"id": 1}, "urgent": [{"days_left": 3}], "nonurgent": []},
+        ]
+        ordered = sort_candidates(candidates)
+        self.assertEqual(ordered[0]["subscriber"]["id"], 1)
+
+    def test_render_email_contains_unsubscribe(self):
+        views = build_task_views(self.tasks, {}, date(2026, 7, 18))
+        urgent, nonurgent, exempt = split_views(views)
+        subject, html, text = render_email(
+            province_name="安徽省",
+            today=date(2026, 7, 18),
+            kind="urgent",
+            urgent=urgent,
+            nonurgent=nonurgent,
+            exempt=exempt,
+            unsubscribe_url="https://zyp101.github.io/unsubscribe.html?token=abc",
+        )
+        self.assertIn("安徽省", subject)
+        self.assertIn("unsubscribe.html?token=abc", html)
+        self.assertIn("早稻产量预计", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

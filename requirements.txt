@@ -1,6 +1,2 @@
-# 农业调查任务提醒 - Python 依赖清单
-# 说明：
-#   daily_reminder_all.py / daily_reminder_A_series.py / run_daily_reminder_A.py
-#   仅使用 Python 标准库，无需额外依赖。
-#   generate_html.py 需要 openpyxl 读取 xlsx 并生成展示网页。
-openpyxl>=3.1.0
+requests>=2.31.0
+tzdata>=2024.1
