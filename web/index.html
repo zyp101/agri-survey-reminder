@@ -28,31 +28,60 @@
   select:focus, input:focus { outline: 2px solid #c7d2fe; border-color: #667eea; }
   .grow { flex: 1; min-width: 180px; }
   .summary { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-  .pill { padding: 6px 11px; border-radius: 999px; font-size: 13px; background: #eef2ff; color: #3730a3; }
+  .pill { padding: 6px 11px; border-radius: 999px; font-size: 13px; background: #eef2ff; color: #3730a3; white-space: nowrap; }
   .pill.red { background: #fee2e2; color: #991b1b; }
   .pill.amber { background: #fef3c7; color: #92400e; }
   .pill.gray { background: #f3f4f6; color: #4b5563; }
-  .section-title { color: #fff; margin: 28px 0 12px; font-size: 20px; border-bottom: 2px solid rgba(255,255,255,.28); padding-bottom: 8px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
-  .card { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,.1); border-left: 5px solid #9ca3af; }
-  .card.urgent { border-left-color: #dc2626; }
-  .card.warning { border-left-color: #f59e0b; }
-  .card.normal { border-left-color: #2563eb; }
-  .card.exempt { border-left-color: #9ca3af; opacity: .78; }
-  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; background: #f8fafc; border-bottom: 1px solid #e5e7eb; }
-  .table-no { font-weight: 800; color: #312e81; }
+  .month-nav-panel { padding: 14px 18px; }
+  .month-nav-title { font-size: 13px; font-weight: 700; color: #4b5563; margin-bottom: 10px; }
+  .month-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  .month-chip {
+    border: 1px solid #e5e7eb; background: #f8fafc; color: #374151; border-radius: 999px;
+    padding: 7px 12px; font-size: 13px; font-weight: 700; cursor: pointer; line-height: 1.2;
+  }
+  .month-chip:hover { background: #eef2ff; border-color: #c7d2fe; }
+  .month-chip.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+  .month-chip .cnt { font-weight: 500; opacity: .75; margin-left: 2px; }
+  .month-chip.today-chip { border-color: #a5b4fc; background: #eef2ff; color: #3730a3; }
+  .month-section { margin-bottom: 16px; scroll-margin-top: 16px; }
+  .month-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: rgba(255,255,255,.95); border-radius: 12px 12px 0 0; padding: 14px 18px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .month-head h2 { margin: 0; font-size: 20px; color: #1f2937; display: flex; align-items: center; gap: 10px; }
+  .month-head h2 .month-no { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 34px; padding: 0 8px; border-radius: 10px; background: #4f46e5; color: #fff; font-size: 15px; }
+  .month-head .month-sub { font-size: 13px; color: #6b7280; }
+  .month-body { background: #fff; border-radius: 0 0 12px 12px; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .month-section.current-month .month-head { background: linear-gradient(90deg, #eef2ff 0%, #ffffff 65%); }
+  .month-section.current-month .month-head h2 .month-no { background: #4338ca; box-shadow: 0 0 0 4px rgba(79,70,229,.15); }
+  .card { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,.08); border-left: 5px solid #9ca3af; border: 1px solid #e5e7eb; }
+  .card.urgent { border-left: 5px solid #dc2626; }
+  .card.warning { border-left: 5px solid #f59e0b; }
+  .card.normal { border-left: 5px solid #2563eb; }
+  .card.exempt { border-left: 5px solid #9ca3af; opacity: .82; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e5e7eb; }
+  .table-no { font-weight: 800; color: #312e81; white-space: nowrap; }
   .badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; white-space: nowrap; }
   .badge.red { background: #fee2e2; color: #991b1b; }
   .badge.amber { background: #fef3c7; color: #92400e; }
   .badge.blue { background: #dbeafe; color: #1e40af; }
-  .card-body { padding: 14px; }
-  .card-body h3 { margin: 0 0 8px; font-size: 17px; line-height: 1.45; }
-  .content { color: #4b5563; font-size: 14px; line-height: 1.6; margin: 0 0 10px; }
-  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .meta span { font-size: 12px; background: #f3f4f6; color: #374151; padding: 4px 8px; border-radius: 6px; }
-  .dates { font-size: 13px; color: #4b5563; line-height: 1.9; }
+  .card-body { padding: 12px 14px; }
+  .card-body h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.45; }
+  .content { color: #4b5563; font-size: 13px; line-height: 1.6; margin: 0 0 8px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .meta span { font-size: 12px; background: #f3f4f6; color: #374151; padding: 3px 7px; border-radius: 6px; }
+  .dates { font-size: 13px; color: #4b5563; line-height: 1.85; }
   .dates strong { color: #111827; }
+  .deadline-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 4px; }
+  .deadline-days { font-weight: 800; font-size: 13px; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; }
+  .deadline-days.red { background: #fee2e2; color: #991b1b; }
+  .deadline-days.amber { background: #fef3c7; color: #92400e; }
+  .deadline-days.blue { background: #dbeafe; color: #1e40af; }
+  .deadline-days.gray { background: #f3f4f6; color: #4b5563; }
+  .deadline-year { font-size: 12px; color: #6b7280; }
   .note { margin-top: 8px; font-size: 13px; color: #92400e; background: #fffbeb; border-radius: 6px; padding: 7px 9px; }
+  .empty-month { grid-column: 1 / -1; color: #6b7280; font-size: 14px; padding: 8px 4px; }
   .subscribe { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
   .subscribe .field { display: flex; flex-direction: column; gap: 6px; }
   .field label { font-size: 13px; font-weight: 700; color: #374151; }
@@ -67,7 +96,7 @@
   .hidden { display: none !important; }
   @media (max-width: 760px) {
     .subscribe { grid-template-columns: 1fr; }
-    .grid { grid-template-columns: 1fr; }
+    .month-body { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -80,7 +109,7 @@
 
   <div class="hero">
     <h1>🌾 农业调查任务时间表</h1>
-    <p>按省份查看年度任务时间；紧急任务每日提醒，非紧急任务每周汇总</p>
+    <p>按月份查看全年上报任务、时间期限与剩余天数；紧急任务每日提醒，非紧急任务每周汇总</p>
   </div>
 
   <div class="panel">
@@ -93,6 +122,11 @@
   </div>
 
   <div id="status" class="panel">正在加载任务数据……</div>
+
+  <div class="panel month-nav-panel" id="monthNavPanel">
+    <div class="month-nav-title">按月份查看（点击月份筛选，点击“全年”查看全部）</div>
+    <div id="monthNav" class="month-nav"></div>
+  </div>
 
   <div class="panel" id="subscribePanel">
     <h3 style="margin:0 0 12px;font-size:18px">订阅任务提醒</h3>
@@ -120,8 +154,8 @@
   <div id="content"></div>
 
   <div class="footer">
-    <div>数据来源：Supabase 数据库 · 页面由 CNB 自动构建到 GitHub Pages</div>
-    <div>当前为月日循环数据，每年自动计算，不需要每年重录。</div>
+    <div>数据来源：Supabase 数据库 · GitHub Pages 展示</div>
+    <div>任务按自然月展示，日期按“月-日”逐年循环计算。</div>
   </div>
 </div>
 
@@ -133,6 +167,7 @@
   const state = {
     data: { provinces: [], tasks: [], province_schedules: [] },
     selectedProvince: null,
+    activeMonth: 'all'
   };
 
   const $ = (id) => document.getElementById(id);
@@ -192,12 +227,6 @@
     return p ? `${p.month}月${p.day}日` : '——';
   }
 
-  function daysLabel(days) {
-    if (days === 0) return '今天截止';
-    if (days <= 7) return `${days} 天后截止（紧急）`;
-    return `${days} 天后截止`;
-  }
-
   function normalize(data) {
     const provinces = (data.provinces || []).map(p => ({ ...p, id: Number(p.id), active: p.active !== false, sort_order: Number(p.sort_order || 100) }))
       .filter(p => p.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
@@ -252,6 +281,8 @@
       if (Number(s.province_id) === Number(provinceId)) scheduleMap.set(Number(s.task_id), s);
     });
     const today = todayUTC();
+    const todayMonth = today.getUTCMonth() + 1;
+    const todayDay = today.getUTCDate();
     const out = [];
     for (const task of state.data.tasks) {
       const schedule = scheduleMap.get(Number(task.id)) || {};
@@ -262,48 +293,141 @@
         task, schedule, cityMd, provinceMd, exempt,
         table_no: task.table_no || '', name: task.name || '', content: task.content || '',
         period: task.period || '', unit: task.unit || '', note: schedule.note || '',
-        deadline: null, days_left: null
+        deadline: null, days_left: null, month: 0, passed_this_year: false,
+        kind: 'unknown', dateMd: null
       };
-      if (exempt) { base.kind = 'exempt'; out.push(base); continue; }
-      const deadline = nextOccurrence(cityMd || provinceMd, today);
+      if (exempt) {
+        base.kind = 'exempt';
+        base.month = 0;
+        out.push(base);
+        continue;
+      }
+      const dateMd = cityMd || provinceMd;
+      const parsed = parseMd(dateMd);
+      if (!parsed) {
+        base.kind = 'unknown';
+        base.month = 0;
+        out.push(base);
+        continue;
+      }
+      base.dateMd = dateMd;
+      base.month = parsed.month;
+      const deadline = nextOccurrence(dateMd, today);
       if (!deadline) continue;
       const days = Math.round((deadline - today) / 86400000);
-      if (days < 0 || days > 90) continue;
       base.deadline = deadline;
       base.days_left = days;
-      base.kind = days <= 7 ? 'urgent' : 'upcoming';
+      base.passed_this_year = parsed.month < todayMonth || (parsed.month === todayMonth && parsed.day < todayDay);
+      if (days === 0) base.kind = 'urgent';
+      else if (days <= 7) base.kind = 'urgent';
+      else if (days <= 30) base.kind = 'warning';
+      else base.kind = 'normal';
       out.push(base);
     }
     out.sort((a, b) => {
-      if (!a.deadline && !b.deadline) return 0;
+      if (a.month !== b.month) return a.month - b.month;
+      if (!a.deadline && !b.deadline) return (a.task.sort_order || 100) - (b.task.sort_order || 100);
       if (!a.deadline) return 1;
       if (!b.deadline) return -1;
-      return a.deadline - b.deadline;
+      const ad = parseMd(a.dateMd), bd = parseMd(b.dateMd);
+      const am = ad ? ad.month * 100 + ad.day : 9999;
+      const bm = bd ? bd.month * 100 + bd.day : 9999;
+      if (am !== bm) return am - bm;
+      return (a.task.sort_order || 100) - (b.task.sort_order || 100);
     });
     return out;
   }
 
-  function cardHtml(v, overrideBadge) {
-    const cls = v.kind === 'urgent' ? 'urgent' : (v.kind === 'exempt' ? 'exempt' : (v.days_left <= 30 ? 'warning' : 'normal'));
-    const badgeCls = v.kind === 'urgent' ? 'red' : (v.kind === 'exempt' ? '' : (v.days_left <= 30 ? 'amber' : 'blue'));
-    const badge = overrideBadge || (v.kind === 'urgent' ? (v.days_left === 0 ? '今天截止' : '紧急') : (v.kind === 'exempt' ? '免报' : (v.days_left <= 30 ? '即将到期' : '未来任务')));
+  function daysText(v) {
+    if (v.kind === 'exempt') return '免报';
+    if (!v.deadline || v.days_left == null) return '未设时间';
+    if (v.days_left === 0) return '今天截止';
+    if (v.passed_this_year) return `距下次 ${v.days_left} 天`;
+    return `剩余 ${v.days_left} 天`;
+  }
+
+  function daysClass(v) {
+    if (v.kind === 'exempt' || v.kind === 'unknown') return 'gray';
+    if (v.days_left <= 7) return 'red';
+    if (v.days_left <= 30) return 'amber';
+    return 'blue';
+  }
+
+  function badgeText(v) {
+    if (v.kind === 'exempt') return '免报';
+    if (v.kind === 'unknown' || !v.deadline) return '未设时间';
+    if (v.days_left === 0) return '今天截止';
+    if (v.days_left <= 7) return '紧急';
+    if (v.passed_this_year) return '下一年度';
+    if (v.days_left <= 30) return '即将到期';
+    return '年度任务';
+  }
+
+  function badgeClass(v) {
+    if (v.kind === 'urgent') return 'red';
+    if (v.kind === 'warning') return 'amber';
+    if (v.kind === 'normal') return 'blue';
+    if (v.kind === 'exempt' || v.kind === 'unknown') return '';
+    return '';
+  }
+
+  function cardHtml(v) {
+    const cls = v.kind === 'urgent' ? 'urgent' : (v.kind === 'warning' ? 'warning' : (v.kind === 'normal' ? 'normal' : 'exempt'));
     const meta = [v.period, v.unit].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
-    const dates = v.kind === 'exempt'
-      ? '<div class="dates">该任务标记为免报</div>'
-      : `<div class="dates">
-           <div><strong>截止：</strong>${esc(formatDateCN(v.deadline))}（${esc(daysLabel(v.days_left))}）</div>
-           <div>市县上报：${esc(formatMdCN(v.cityMd))}　省级上报：${esc(formatMdCN(v.provinceMd))}</div>
-         </div>`;
+    let datesHtml = '';
+    if (v.kind === 'exempt') {
+      datesHtml = '<div class="dates">该任务标记为免报</div>';
+    } else if (!v.deadline) {
+      datesHtml = '<div class="dates">尚未设置上报时间</div>';
+    } else {
+      const yearTag = v.passed_this_year ? '<span class="deadline-year">本年度期限已过，按下一周期计算</span>' : '';
+      datesHtml = `<div class="dates">
+        <div class="deadline-line">
+          <strong>${v.passed_this_year ? '下次期限' : '上报期限'}：</strong>${esc(formatDateCN(v.deadline))}
+          <span class="deadline-days ${daysClass(v)}">${esc(daysText(v))}</span>
+        </div>
+        ${yearTag}
+        <div>市县上报：<strong>${esc(formatMdCN(v.cityMd))}</strong>　省级上报：<strong>${esc(formatMdCN(v.provinceMd))}</strong></div>
+      </div>`;
+    }
     return `<div class="card ${cls}">
-      <div class="card-head"><span class="table-no">${esc(v.table_no)}</span><span class="badge ${badgeCls}">${esc(badge)}</span></div>
+      <div class="card-head"><span class="table-no">${esc(v.table_no)}</span><span class="badge ${badgeClass(v)}">${esc(badgeText(v))}</span></div>
       <div class="card-body">
         <h3>${esc(v.name)}</h3>
         ${v.content ? `<p class="content">${esc(v.content)}</p>` : ''}
         ${meta ? `<div class="meta">${meta}</div>` : ''}
-        ${dates}
+        ${datesHtml}
         ${v.note ? `<div class="note">备注：${esc(v.note)}</div>` : ''}
       </div>
     </div>`;
+  }
+
+  function renderMonthNav(monthCounts, currentMonth, totalWithDates, specialCount) {
+    const nav = $('monthNav');
+    const chips = [];
+    chips.push(`<button type="button" class="month-chip ${state.activeMonth === 'all' ? 'active' : ''}" data-month="all">全年 <span class="cnt">${totalWithDates + specialCount}</span></button>`);
+    for (let m = 1; m <= 12; m++) {
+      const count = monthCounts[m] || 0;
+      const active = state.activeMonth === m ? 'active' : '';
+      const todayCls = m === currentMonth ? 'today-chip' : '';
+      chips.push(`<button type="button" class="month-chip ${active} ${todayCls}" data-month="${m}">${m}月${m === currentMonth ? '·本月' : ''} <span class="cnt">${count}</span></button>`);
+    }
+    if (specialCount > 0) {
+      chips.push(`<button type="button" class="month-chip ${state.activeMonth === 'special' ? 'active' : ''}" data-month="special">免报/未设时间 <span class="cnt">${specialCount}</span></button>`);
+    }
+    nav.innerHTML = chips.join('');
+    nav.querySelectorAll('button[data-month]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const raw = btn.getAttribute('data-month');
+        state.activeMonth = raw === 'all' ? 'all' : (raw === 'special' ? 'special' : Number(raw));
+        render();
+        if (state.activeMonth === 'all') window.scrollTo({ top: 0, behavior: 'smooth' });
+        else {
+          const el = document.getElementById('month-' + state.activeMonth);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
   }
 
   function render() {
@@ -315,35 +439,75 @@
     $('todayLabel').textContent = `今天：${now.y}年${String(now.m).padStart(2,'0')}月${String(now.d).padStart(2,'0')}日`;
     if (!province) {
       status.textContent = '暂无启用的省份，请先在管理后台新增省份。';
+      status.classList.remove('hidden');
       content.innerHTML = '';
       summary.innerHTML = '';
+      $('monthNav').innerHTML = '';
       return;
     }
     const views = buildViews(province.id);
-    const urgent = views.filter(v => v.kind === 'urgent');
-    const upcoming = views.filter(v => v.kind === 'upcoming');
-    const exempt = views.filter(v => v.kind === 'exempt');
+    const dated = views.filter(v => v.month >= 1);
+    const special = views.filter(v => v.month === 0);
+    const monthCounts = {};
+    for (let m = 1; m <= 12; m++) monthCounts[m] = 0;
+    dated.forEach(v => { monthCounts[v.month] = (monthCounts[v.month] || 0) + 1; });
+    const urgent = dated.filter(v => v.kind === 'urgent');
+    const within30 = dated.filter(v => v.days_left != null && v.days_left > 7 && v.days_left <= 30);
+    const currentMonthCount = monthCounts[now.m] || 0;
+
     status.classList.add('hidden');
     summary.innerHTML = `
       <span class="pill">${esc(province.name)}</span>
+      <span class="pill">全年任务 ${dated.length} 项</span>
+      <span class="pill">本月（${now.m}月） ${currentMonthCount} 项</span>
       <span class="pill red">7 天内紧急 ${urgent.length} 项</span>
-      <span class="pill amber">8–90 天内 ${upcoming.length} 项</span>
-      <span class="pill gray">免报 ${exempt.length} 项</span>`;
+      <span class="pill amber">8–30 天内 ${within30.length} 项</span>
+      ${special.length ? `<span class="pill gray">免报/未设时间 ${special.length} 项</span>` : ''}`;
 
-    let html = '';
-    if (urgent.length) {
-      html += `<h2 class="section-title">🔴 7 天内紧急任务</h2><div class="grid">${urgent.map(v => cardHtml(v)).join('')}</div>`;
+    renderMonthNav(monthCounts, now.m, dated.length, special.length);
+
+    const parts = [];
+    if (state.activeMonth === 'all') {
+      for (let m = 1; m <= 12; m++) {
+        const list = dated.filter(v => v.month === m);
+        if (!list.length) continue;
+        parts.push(monthSectionHtml(m, list, now.m));
+      }
+      if (special.length) parts.push(specialSectionHtml(special));
+    } else if (state.activeMonth === 'special') {
+      parts.push(specialSectionHtml(special));
+    } else {
+      const m = Number(state.activeMonth);
+      const list = dated.filter(v => v.month === m);
+      parts.push(monthSectionHtml(m, list, now.m));
     }
-    if (upcoming.length) {
-      html += `<h2 class="section-title">📅 未来 8–90 天任务</h2><div class="grid">${upcoming.map(v => cardHtml(v)).join('')}</div>`;
-    }
-    if (!urgent.length && !upcoming.length) {
-      html += '<div class="panel">未来 90 天内没有即将到期的任务。</div>';
-    }
-    if (exempt.length) {
-      html += `<h2 class="section-title">⚪ 免报任务</h2><div class="grid">${exempt.map(v => cardHtml(v)).join('')}</div>`;
-    }
-    content.innerHTML = html;
+    content.innerHTML = parts.join('') || '<div class="panel">暂无任务数据。</div>';
+  }
+
+  function monthSectionHtml(m, list, currentMonth) {
+    const isCurrent = m === currentMonth;
+    const sub = isCurrent ? '本月任务 · 按上报截止日期归月（优先市县）' : '按上报截止日期归月（优先市县）';
+    return `<section class="month-section ${isCurrent ? 'current-month' : ''}" id="month-${m}">
+      <div class="month-head">
+        <h2><span class="month-no">${m}月</span>任务 <span class="pill" style="font-weight:600">${list.length} 项</span></h2>
+        <span class="month-sub">${sub}</span>
+      </div>
+      <div class="month-body">
+        ${list.length ? list.map(v => cardHtml(v)).join('') : '<div class="empty-month">该月暂无任务。</div>'}
+      </div>
+    </section>`;
+  }
+
+  function specialSectionHtml(list) {
+    return `<section class="month-section" id="month-special">
+      <div class="month-head">
+        <h2><span class="month-no" style="background:#6b7280">—</span>免报 / 未设置时间 <span class="pill" style="font-weight:600">${list.length} 项</span></h2>
+        <span class="month-sub">不参与按月倒数</span>
+      </div>
+      <div class="month-body">
+        ${list.map(v => cardHtml(v)).join('')}
+      </div>
+    </section>`;
   }
 
   function setSubscribeMsg(text, ok) {
@@ -392,18 +556,18 @@
     $('provinceSelect').addEventListener('change', (e) => {
       state.selectedProvince = Number(e.target.value);
       $('subProvince').value = e.target.value;
+      state.activeMonth = 'all';
       render();
     });
     $('subProvince').addEventListener('change', (e) => {
       state.selectedProvince = Number(e.target.value);
       $('provinceSelect').value = e.target.value;
+      state.activeMonth = 'all';
       render();
     });
     $('subscribeForm').addEventListener('submit', handleSubscribe);
 
     try {
-      // 优先读取实时的 Supabase；不可用时退回 data.js / data.json 快照，保证页面可看
-      // （本地 file:// 直接打开时 fetch 本地 JSON 常被拦截，data.js 由 build_site 生成）。
       let data = null;
       try { data = await fetchSupabase(); } catch (e) { /* fall through */ }
       if (!data && window.APP_DATA_FALLBACK) data = normalize(window.APP_DATA_FALLBACK);
