@@ -1,10 +1,10 @@
-# 农业调查任务提醒（GitHub Pages + Supabase + CNB + Brevo）
+# 农业调查任务提醒（GitHub Pages + Supabase + GitHub Actions + Brevo）
 
-本项目已从“GitHub Actions + Excel + QQ SMTP/Server酱”改为数据库驱动：
+本项目已从“Excel + QQ SMTP/Server酱”改为数据库驱动：
 
 - **GitHub Pages**：公网展示页、管理员后台、退订页；
 - **Supabase**：PostgreSQL 数据库、管理员登录、RLS 权限；
-- **CNB**：每天定时构建站点、调用 Brevo 发信；
+- **GitHub Actions**：独立私有仓库 `zyp101/agri-survey-reminder` 中的定时提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；
 - **Brevo**：每天最多 280 封免费邮件（免费额度 300 封/天）。
 
 发送规则：
@@ -59,7 +59,7 @@ insert into public.app_admins(email) values ('你的管理员邮箱@example.com'
 5. 在 Project Settings → API 中记录：
    - `Project URL` → `SUPABASE_URL`
    - `anon public` key → `SUPABASE_ANON_KEY`
-   - `service_role` key → `SUPABASE_SERVICE_ROLE_KEY`（只放 CNB 密钥，绝不能放进网页）
+   - `service_role` key → `SUPABASE_SERVICE_ROLE_KEY`（只放 GitHub Actions Secrets，绝不能放进网页）
 
 安全说明：
 
@@ -76,12 +76,12 @@ insert into public.app_admins(email) values ('你的管理员邮箱@example.com'
 
 ## 三、环境变量
 
-本地可复制 `.env.example` 为 `.env` 并填写；CNB 中把这些配置到仓库密钥/环境变量里。
+本地可复制 `.env.example` 为 `.env` 并填写；线上把这些配置到 GitHub 私有仓库 `zyp101/agri-survey-reminder` 的 Settings → Secrets and variables → Actions 中。
 
 必需：
 
 - `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`（CNB 提醒任务和站点构建用）
+- `SUPABASE_SERVICE_ROLE_KEY`（提醒任务和站点构建用）
 - `SUPABASE_ANON_KEY`（构建 `docs/config.js` 用）
 - `BREVO_API_KEY`
 - `BREVO_SENDER_EMAIL`
@@ -116,23 +116,33 @@ py -3 -m agri_reminder.reminder --dry-run
 
 `--dry-run` 会读取 Supabase、计算当天候选邮件并打印摘要，但不调用 Brevo、不写 `send_log`；用于正式发信前的最后检查。
 
-## 五、CNB 配置
+## 五、GitHub Actions + cron-job.org 配置
 
-仓库根目录的 `.cnb.yml` 定义了两条流水线：
+代码放在独立私有仓库 `zyp101/agri-survey-reminder`，不放入任何 CNB 项目，也不复用“农情观察”的仓库、密钥和流水线。
 
-- `push`：安装依赖 → 构建站点 → 发布到 GitHub Pages；
-- `cron: "0 7 * * *"`：每天 07:00 执行同样构建发布，然后发送提醒。
+仓库内 `.github/workflows/daily-reminder.yml`：
 
-在 CNB 仓库中新建独立仓库（不要改动原有 CNB 项目），配置上述密钥/环境变量。注意：
+- 只监听 `workflow_dispatch`（手动/外部触发），不依赖 GitHub 自带的 schedule（自带 cron 可能延迟）；
+- 执行 `python -m agri_reminder.reminder`；
+- 发送后可选刷新 GitHub Pages 快照（失败不影响发信）。
+
+在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建一个每日任务：
+
+- URL：`https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/daily-reminder.yml/dispatches`
+- Method：`POST`
+- Headers：`Authorization: Bearer <GitHub Token>`、`Accept: application/vnd.github+json`
+- Body：`{"ref":"main"}`
+- 时间：每天北京时间 07:00（cron-job.org 时区选 Asia/Shanghai，或按 UTC 设置）
+
+说明：
 
 - 代码内部统一用 `Asia/Shanghai` 计算日期；
-- 如果 CNB 控制台显示 cron 使用 UTC，请把 `0 7 * * *` 调整为 UTC 对应时间（北京时间 07:00 = UTC 前一天 23:00）；
-- `publish_pages.py` 通过 GitHub Contents API 发布，不需要把 token 拼进 git 地址；
-- 首次部署建议先只配 `GH_PAGES_TOKEN` 运行 push 流水线，确认站点可访问后再启用 cron。
+- `publish_pages.py` 通过 GitHub Contents API 发布到 `zyp101/zyp101.github.io`，不需要把 token 拼进 git 地址；
+- 不再使用 CNB 仓库、`.cnb.yml` 和 CNB 定时任务。
 
 需要停用的旧链路（避免重复发送）：
 
-- GitHub Actions 旧工作流已移到 `legacy/github-workflows/`，不会自动运行；
+- 旧 GitHub Actions 工作流已移到 `legacy/github-workflows/`，不会自动运行；
 - 腾讯云 SCF 中旧的 `daily_agri_reminder` / `daily_agri_reminder_A` 请停用；
 - 本地 WorkBuddy 的两个农业调查自动化（A 系列、全部）请停用；
 - 旧 `.env` 里的 QQ SMTP / Server酱配置不再被新代码读取。
