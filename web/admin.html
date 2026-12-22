@@ -58,6 +58,7 @@
   <div class="right">
     <a href="index.html">← 返回展示页</a>
     <span id="userLabel"></span>
+    <button id="openPasswordBtn" class="secondary small hidden" type="button">修改密码</button>
     <button id="logoutBtn" class="secondary small hidden" type="button">退出</button>
   </div>
 </div>
@@ -65,7 +66,7 @@
 <div class="wrap">
   <div id="configError" class="card hidden">
     <h2>后台尚未配置</h2>
-    <p>缺少 Supabase 配置。请先设置 CNB 环境变量并重新构建站点。</p>
+    <p>缺少 Supabase 配置。请先设置 GitHub Actions 环境变量并重新构建站点。</p>
   </div>
 
   <div id="loginCard" class="card login-card">
@@ -86,6 +87,7 @@
       <button type="button" data-tab="schedules">分省时间</button>
       <button type="button" data-tab="subscribers">订阅者</button>
       <button type="button" data-tab="logs">发送记录</button>
+      <button type="button" data-tab="account">修改密码</button>
     </div>
 
     <section id="tab-provinces" class="tab-panel">
@@ -192,6 +194,20 @@
         </table></div>
       </div>
     </section>
+
+    <section id="tab-account" class="tab-panel hidden">
+      <div class="card" style="max-width:560px">
+        <h2>修改登录密码</h2>
+        <form id="passwordForm">
+          <div class="field"><label for="currentPassword">当前密码</label><input id="currentPassword" type="password" autocomplete="current-password" required></div>
+          <div class="field"><label for="newPassword">新密码</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8" required></div>
+          <div class="field"><label for="confirmPassword">确认新密码</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></div>
+          <div class="actions"><button id="changePasswordBtn" type="submit">保存新密码</button></div>
+          <div id="passwordMsg" class="msg"></div>
+        </form>
+        <div class="hint">新密码至少 8 位。修改成功后当前登录状态会自动更新，下次登录请使用新密码。如果忘记当前密码，可在 Supabase 控制台 Authentication → Users 中重置。</div>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -225,6 +241,7 @@
     $('loginCard').classList.toggle('hidden', loggedIn);
     $('app').classList.toggle('hidden', !loggedIn);
     $('logoutBtn').classList.toggle('hidden', !loggedIn);
+    $('openPasswordBtn').classList.toggle('hidden', !loggedIn);
     $('userLabel').textContent = loggedIn ? state.email : '';
   }
 
@@ -575,6 +592,54 @@
     } catch (e) { $('logBody').innerHTML = `<tr><td colspan="6" class="muted">${esc(e.message)}</td></tr>`; }
   }
 
+  async function changePassword(evt) {
+    evt.preventDefault();
+    const current = $('currentPassword').value;
+    const next = $('newPassword').value;
+    const confirm = $('confirmPassword').value;
+    if (!current) return msg('passwordMsg', '请输入当前密码。', false);
+    if (next.length < 8) return msg('passwordMsg', '新密码至少需要 8 位。', false);
+    if (next !== confirm) return msg('passwordMsg', '两次输入的新密码不一致。', false);
+    if (next === current) return msg('passwordMsg', '新密码不能与当前密码相同。', false);
+    const btn = $('changePasswordBtn');
+    btn.disabled = true;
+    btn.textContent = '保存中…';
+    try {
+      const verifyResp = await fetch(`${base}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: state.email, password: current })
+      });
+      const verifyData = await verifyResp.json().catch(() => ({}));
+      if (!verifyResp.ok) throw new Error('当前密码不正确。');
+      const token = verifyData.access_token || state.token;
+      const updateResp = await fetch(`${base}/auth/v1/user`, {
+        method: 'PUT',
+        headers: authHeaders(token),
+        body: JSON.stringify({ password: next })
+      });
+      const updateData = await updateResp.json().catch(() => ({}));
+      if (!updateResp.ok) throw new Error(updateData.msg || updateData.message || updateData.error_description || '修改密码失败');
+      const reloginResp = await fetch(`${base}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: state.email, password: next })
+      });
+      if (reloginResp.ok) {
+        const reloginData = await reloginResp.json();
+        state.token = reloginData.access_token;
+        sessionStorage.setItem('agri_admin_token', state.token);
+      }
+      $('passwordForm').reset();
+      msg('passwordMsg', '密码已修改，下次登录请使用新密码。', true);
+    } catch (err) {
+      msg('passwordMsg', err.message || '修改密码失败', false);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '保存新密码';
+    }
+  }
+
   function switchTab(tab) {
     state.activeTab = tab;
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -618,6 +683,8 @@
     $('saveSchedulesBtn').addEventListener('click', saveSchedules);
     $('refreshSubsBtn').addEventListener('click', loadSubscribers);
     $('refreshLogsBtn').addEventListener('click', loadLogs);
+    $('openPasswordBtn').addEventListener('click', () => switchTab('account'));
+    $('passwordForm').addEventListener('submit', changePassword);
     document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
     if (state.token) {
