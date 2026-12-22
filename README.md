@@ -4,7 +4,7 @@
 
 - **GitHub Pages**：公网展示页、管理员后台、退订页；
 - **Supabase**：PostgreSQL 数据库、管理员登录、RLS 权限；
-- **GitHub Actions**：独立私有仓库 `zyp101/agri-survey-reminder` 中的定时提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；
+- **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的定时提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；
 - **Brevo**：每天最多 280 封免费邮件（免费额度 300 封/天）。
 
 发送规则：
@@ -76,7 +76,9 @@ insert into public.app_admins(email) values ('你的管理员邮箱@example.com'
 
 ## 三、环境变量
 
-本地可复制 `.env.example` 为 `.env` 并填写；线上把这些配置到 GitHub 私有仓库 `zyp101/agri-survey-reminder` 的 Settings → Secrets and variables → Actions 中。
+本地可复制 `.env.example` 为 `.env` 并填写；线上把这些配置到 GitHub 公开仓库 `zyp101/agri-survey-reminder` 的 Settings → Secrets and variables → Actions 中。
+
+> 代码仓库为公开仓库：当前 GitHub 账号的私有仓库 Actions 因账单问题无法启动，公开仓库 Actions 免费且不需要付款方式；仓库中不保存任何密钥，所有密钥只放在 Actions Secrets。
 
 必需：
 
@@ -118,7 +120,7 @@ py -3 -m agri_reminder.reminder --dry-run
 
 ## 五、GitHub Actions + cron-job.org 配置
 
-代码放在独立私有仓库 `zyp101/agri-survey-reminder`，不放入任何 CNB 项目，也不复用“农情观察”的仓库、密钥和流水线。
+代码放在独立公开仓库 `zyp101/agri-survey-reminder`，不放入任何 CNB 项目，也不复用“农情观察”的仓库、密钥和流水线。
 
 仓库内 `.github/workflows/daily-reminder.yml`：
 
