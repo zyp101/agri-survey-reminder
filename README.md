@@ -20,8 +20,9 @@
 - 订阅提交后立即生效，不需要邮箱确认；同一邮箱可按业务分别订阅；
 - 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订；
 - 收件邮箱连续失败 5 次会标记为“发送异常（bounced）”，停止继续重试；
-- 发送失败/达到上限延后时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳；
-- 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：录入员可维护任务库和任务继承，不能管理业务/省份、订阅者、发送日志。
+- 发送失败/达到上限延后时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
+- 项目自带心跳监控：每天 08:30、12:30 检查提醒是否正常完成，异常时自动邮件通知管理员；
+- 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：录入员可维护任务库和任务继承，不能管理业务/省份、订阅者、发送日志；管理员可在后台“账号管理”中直接创建录入员账号（`admin_create_clerk` RPC），无需手工操作 `auth.users`。
 
 ## 目录结构
 
@@ -34,6 +35,7 @@ agri_reminder/
   brevo.py            # Brevo API
   supabase_client.py  # Supabase REST API
   reminder.py         # 每日提醒主任务（280 封配额）
+  monitor.py          # 提醒心跳监控（异常时邮件通知管理员）
   build_site.py       # 生成 docs 静态文件
   publish_pages.py    # 通过 GitHub API 发布到 zyp101.github.io
 supabase/
@@ -45,6 +47,7 @@ supabase/
   migrate_inheritance_same_business.sql # 同业务跨省继承约束（历史文件；已加初始化标记保护）
   migrate_audit_fixes.sql # 审计整改：app_meta、角色/RLS、订阅状态字段、日期与继承触发器
   migrate_direct_subscribe.sql # 订阅提交即生效（须最后执行；含原子 upsert 与通用返回）
+  migrate_account_management.sql # 后台账号管理 RPC：管理员查看账号、创建录入员（可重复执行）
 web/
   index.html          # 展示 + 分省订阅
   admin.html          # 管理后台
@@ -66,6 +69,7 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
    - `supabase/migrate_inheritance_same_business.sql`（清理跨业务继承，统一为同业务跨省继承，并添加数据库约束）
    - `supabase/migrate_audit_fixes.sql`（角色、RLS、订阅状态字段、日期与继承循环校验）
    - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认；必须最后执行）
+   - `supabase/migrate_account_management.sql`（后台查看账号、管理员创建录入员账号 RPC）
 3. 在 Authentication → Users 中创建 **管理员** 账号（邮箱 + 密码）；勾选 **Auto Confirm User**，并在 Authentication → Sign In / Up 中关闭公开注册。
 4. 在 SQL Editor 中把管理员邮箱写入 `app_admins`（默认角色 admin）：
 
@@ -73,7 +77,9 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
 insert into public.app_admins(email, role) values ('你的管理员邮箱@example.com', 'admin');
 ```
 
-如需录入员账号：
+**推荐**：管理员登录后台 → “账号管理” → “创建录入员账号”，填写录入员邮箱和初始密码（8–72 位，至少含字母和数字）提交即可；录入员首次登录后可在“修改密码”中改密。
+
+如需手动创建录入员（备用方式）：
 
 1. 在 Authentication → Users 中再创建一个账号（邮箱 + 密码，勾选 Auto Confirm User）；
 2. 在 SQL Editor 中写入录入员角色：
@@ -88,7 +94,7 @@ insert into public.app_admins(email, role) values ('录入员邮箱@example.com'
 update public.app_admins set role = 'clerk' where lower(email) = lower('录入员邮箱@example.com');
 ```
 
-当前项目已创建一个录入员账号（登录邮箱和初始密码见本次交付说明，请登录后立即修改密码）；如需更换邮箱，可在 Supabase Authentication 中新建用户并更新 `app_admins`。
+录入员账号的登录邮箱和初始密码由管理员创建时设置，请录入员首次登录后立即修改密码；如需更换邮箱或停用账号，可在 Supabase Authentication 中处理并同步更新 `app_admins`。
 
 5. （可选，仅兼容历史确认流程）将 Brevo API Key 写入 Supabase Vault：
 
@@ -139,7 +145,7 @@ select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', '历史确�
 - `PUBLIC_SITE_URL`（默认 `https://zyp101.github.io`）
 - `MAX_DAILY_EMAILS`（默认 `280`，上限 `300`）
 - `REMINDER_DEADLINE_MODE`：`city_first`（默认，优先市县时间，没有则省级）或 `province_first`
-- `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等心跳监控的 ping URL；发送失败、日志写入失败或达到 280 封上限出现延后时自动请求 `/fail` 触发告警
+- `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等外部心跳监控的 ping URL（不配置不影响项目内自动监控）
 - `PAGES_REPO`（默认 `zyp101/zyp101.github.io`）、`PAGES_BRANCH`（默认 `main`）
 
 ## 四、本地验证
@@ -158,6 +164,9 @@ py -3 -m agri_reminder.build_site
 
 # 有 Supabase 环境变量时，先试算不发送
 py -3 -m agri_reminder.reminder --dry-run
+
+# 只检查心跳是否正常（不发告警邮件、不写去重记录）
+py -3 -m agri_reminder.monitor --dry-run
 ```
 
 `--dry-run` 会读取 Supabase、计算当天候选邮件并打印摘要，但不调用 Brevo、不写 `send_log`；用于正式发信前的最后检查。
@@ -166,13 +175,13 @@ py -3 -m agri_reminder.reminder --dry-run
 
 代码放在独立公开仓库 `zyp101/agri-survey-reminder`，与“农情观察”等其他项目完全分开。
 
-仓库内 `.github/workflows/daily-reminder.yml`：
+仓库内 `.github/workflows/daily-reminder.yml`（提醒主任务）和 `.github/workflows/monitor-heartbeat.yml`（心跳监控）：
 
 - 只监听 `workflow_dispatch`（手动/外部触发），不依赖 GitHub 自带的 schedule（自带 cron 可能延迟）；
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
-- 每次成功后把运行摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”及超过 26 小时未更新警告；
-- 配置 `HEALTHCHECK_PING_URL` 后，Healthchecks.io 可在外层监控是否按时触发；即使 cron-job.org 暂停也能收到告警。
+- 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
+- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 每天北京时间 08:30、12:30 运行 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一原因只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
 
 在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建一个每日任务：
 
@@ -197,8 +206,8 @@ Token 权限要求：
 
 - 访问 `https://zyp101.github.io/admin.html`；
 - 用 Supabase Auth 邮箱/密码登录，登录后按角色显示功能：
-  - **管理员（admin）**：业务、省份、任务库、任务继承、订阅者、发送记录、修改密码；
-  - **录入员（clerk）**：任务库、任务继承、修改密码；业务和省份只读（用于任务选择），看不到订阅者和发送记录；
+  - **管理员（admin）**：业务、省份、任务库、任务继承、订阅者、发送记录、账号管理、修改密码；
+  - **录入员（clerk）**：任务库、任务继承、修改密码；业务和省份只读（用于任务选择），看不到订阅者、发送记录和账号管理；
 - **调查业务**：管理员新增/编辑/启停/删除调查业务（如农业调查、农村调查）；
 - **省份管理**：管理员维护全部省份及新疆生产建设兵团，启用/停用/删除；停用业务或省份前会提示受影响的有效订阅者数量；列表“序号”显示行政区划代码前两位（如安徽省 34、新疆生产建设兵团 66），点击“序号”表头可切换升序/降序；
 - **任务库**：先选择省份和业务；有自有任务时显示并可编辑；无自有任务但配置了继承时，直接显示继承来的任务，可直接在本省编辑、启用/停用或删除（首次操作会复制为本省独立任务库并解除继承关系，不影响来源省）；

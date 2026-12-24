@@ -158,5 +158,36 @@ class InheritanceTests(unittest.TestCase):
         self.assertEqual(_resolve_tasks(7, 1, libs, links), [])
 
 
+class MonitorTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone
+        self.now = datetime(2026, 12, 24, 4, 30, tzinfo=timezone.utc)
+
+    def test_missing_heartbeat_is_abnormal(self):
+        from agri_reminder.monitor import evaluate_heartbeat
+        self.assertTrue(evaluate_heartbeat(None, self.now))
+
+    def test_fresh_healthy_heartbeat(self):
+        from agri_reminder.monitor import evaluate_heartbeat
+        row = {"value": {"finished_at": "2026-12-24T04:00:00+00:00", "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0}}
+        self.assertEqual(evaluate_heartbeat(row, self.now), [])
+
+    def test_stale_and_failures_detected(self):
+        from agri_reminder.monitor import evaluate_heartbeat
+        row = {"value": {"finished_at": "2026-12-22T04:00:00+00:00", "failed": 2, "log_failed": 1, "state_failed": 1, "deferred": 3}}
+        reasons = evaluate_heartbeat(row, self.now, stale_hours=22)
+        joined = " ".join(reasons)
+        self.assertIn("已超过", joined)
+        self.assertIn("发送失败", joined)
+        self.assertIn("日志写入失败", joined)
+        self.assertIn("状态更新失败", joined)
+        self.assertIn("延后", joined)
+
+    def test_missing_finished_at_falls_back_to_updated_at(self):
+        from agri_reminder.monitor import evaluate_heartbeat
+        row = {"value": {"failed": 0}, "updated_at": "2026-12-24T04:10:00+00:00"}
+        self.assertEqual(evaluate_heartbeat(row, self.now), [])
+
+
 if __name__ == "__main__":
     unittest.main()

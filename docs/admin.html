@@ -79,7 +79,7 @@
       <div class="actions"><button id="loginBtn" type="submit">登录</button></div>
       <div id="loginMsg" class="msg"></div>
     </form>
-    <div class="hint">管理员和录入员账号均在 Supabase Authentication 中创建，邮箱需加入数据库表 <code>app_admins</code> 并设置角色（admin / clerk）。</div>
+    <div class="hint">管理员账号在 Supabase Authentication 中创建；录入员账号可由管理员登录后在“账号管理”中直接创建。</div>
   </div>
 
   <div id="app" class="hidden">
@@ -91,6 +91,7 @@
       <button type="button" data-tab="inheritance">任务继承</button>
       <button type="button" data-tab="subscribers" data-admin-only="1">订阅者</button>
       <button type="button" data-tab="logs" data-admin-only="1">发送记录</button>
+      <button type="button" data-tab="accounts" data-admin-only="1">账号管理</button>
       <button type="button" data-tab="account">修改密码</button>
     </div>
 
@@ -251,6 +252,27 @@
       </div>
     </section>
 
+    <section id="tab-accounts" class="tab-panel hidden">
+      <div class="card">
+        <h2>账号管理</h2>
+        <div class="hint">只有管理员可见。可在此创建录入员账号（clerk），创建后即可用该邮箱和密码登录后台；录入员只能维护任务库与任务继承，不能查看订阅者、发送记录或修改业务/省份。</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>邮箱</th><th>角色</th><th>创建时间</th></tr></thead>
+          <tbody id="staffBody"></tbody>
+        </table></div>
+      </div>
+      <div class="card" style="max-width:560px;margin-top:14px">
+        <h2>创建录入员账号</h2>
+        <form id="createClerkForm">
+          <div class="field"><label for="clerkEmail">录入员邮箱</label><input id="clerkEmail" type="email" autocomplete="off" required></div>
+          <div class="field"><label for="clerkPassword">初始密码</label><input id="clerkPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></div>
+          <div class="actions"><button id="createClerkBtn" type="submit">创建录入员账号</button></div>
+          <div id="accountMsg" class="msg"></div>
+        </form>
+        <div class="hint">初始密码 8–72 位，至少包含字母和数字。请将邮箱和初始密码告知录入员，并要求其首次登录后立即修改密码。</div>
+      </div>
+    </section>
+
     <section id="tab-account" class="tab-panel hidden">
       <div class="card" style="max-width:560px">
         <h2>修改登录密码</h2>
@@ -282,7 +304,7 @@
     activeTab: 'provinces',
     provinceSortDir: 'asc'
   };
-  const ADMIN_ONLY_TABS = new Set(['types', 'provinces', 'subscribers', 'logs']);
+  const ADMIN_ONLY_TABS = new Set(['types', 'provinces', 'subscribers', 'logs', 'accounts']);
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? '' : v)
@@ -346,10 +368,10 @@
       const v = row.value || {};
       const when = row.updated_at ? new Date(row.updated_at) : null;
       const ageH = when ? (Date.now() - when.getTime()) / 3600000 : 999;
-      const warn = ageH > 26;
+      const warn = ageH > 22;
       const timeText = when ? when.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知时间';
       el.innerHTML = `系统状态：上次提醒运行 <strong>${esc(timeText)}</strong>；发送 ${esc(v.sent ?? '—')} 封，失败 ${esc(v.failed ?? 0)} 封，延后 ${esc(v.deferred ?? 0)} 封。` +
-        (warn ? ' <span class="tag off">超过 26 小时未更新，请检查 cron-job.org 定时任务和 GitHub Actions。</span>' : ' <span class="tag on">运行正常</span>');
+        (warn ? ' <span class="tag off">超过 22 小时未更新，请检查 cron-job.org 定时任务和 GitHub Actions。</span>' : ' <span class="tag on">运行正常</span>');
       el.classList.remove('hidden');
     } catch (e) {
       const el = $('systemStatus');
@@ -1285,6 +1307,51 @@
     } catch (e) { $('logBody').innerHTML = `<tr><td colspan="7" class="muted">${esc(e.message)}</td></tr>`; }
   }
 
+  async function loadStaff() {
+    try {
+      const rows = await api('/rest/v1/rpc/admin_list_staff', { method: 'POST', body: '{}' });
+      const list = Array.isArray(rows) ? rows : [];
+      const roleText = { admin: '管理员', clerk: '录入员' };
+      const fmt = (v) => v ? new Date(v).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—';
+      $('staffBody').innerHTML = list.map(r => `
+        <tr>
+          <td>${esc(r.email)}</td>
+          <td><span class="tag ${r.role === 'admin' ? 'on' : ''}">${esc(roleText[r.role] || r.role)}</span></td>
+          <td>${esc(fmt(r.created_at))}</td>
+        </tr>`).join('') || '<tr><td colspan="3" class="muted">暂无后台账号</td></tr>';
+    } catch (e) {
+      $('staffBody').innerHTML = `<tr><td colspan="3" class="muted">${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  async function createClerk(evt) {
+    evt.preventDefault();
+    const email = $('clerkEmail').value.trim().toLowerCase();
+    const password = $('clerkPassword').value;
+    if (!email) return msg('accountMsg', '请输入录入员邮箱。', false);
+    if (password.length < 8 || password.length > 72) return msg('accountMsg', '初始密码长度需为 8–72 位。', false);
+    if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) return msg('accountMsg', '初始密码至少包含字母和数字。', false);
+    const btn = $('createClerkBtn');
+    btn.disabled = true; btn.textContent = '创建中…';
+    try {
+      const res = await api('/rest/v1/rpc/admin_create_clerk', {
+        method: 'POST',
+        body: JSON.stringify({ p_email: email, p_password: password })
+      });
+      $('createClerkForm').reset();
+      if (res && res.ok) {
+        msg('accountMsg', `录入员账号 ${res.email} 已创建。请将邮箱和初始密码交给录入员，并提醒其首次登录后修改密码。`, true);
+      } else {
+        msg('accountMsg', '录入员账号已创建。', true);
+      }
+      await loadStaff();
+    } catch (err) {
+      msg('accountMsg', err.message || '创建失败', false);
+    } finally {
+      btn.disabled = false; btn.textContent = '创建录入员账号';
+    }
+  }
+
   async function changePassword(evt) {
     evt.preventDefault();
     const current = $('currentPassword').value;
@@ -1340,6 +1407,7 @@
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + tab));
     if (tab === 'subscribers' && state.role === 'admin') loadSubscribers();
     if (tab === 'logs' && state.role === 'admin') loadLogs();
+    if (tab === 'accounts' && state.role === 'admin') loadStaff();
     if (tab === 'inheritance') renderInheritance();
   }
 
@@ -1386,6 +1454,7 @@
     $('inheritFilterType').addEventListener('change', renderInheritance);
     $('refreshSubsBtn').addEventListener('click', loadSubscribers);
     $('refreshLogsBtn').addEventListener('click', loadLogs);
+    $('createClerkForm').addEventListener('submit', createClerk);
     $('openPasswordBtn').addEventListener('click', () => switchTab('account'));
     $('passwordForm').addEventListener('submit', changePassword);
     document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
