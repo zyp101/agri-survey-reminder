@@ -1,8 +1,9 @@
 name: Sync source temp
 
 on:
-  schedule:
-    - cron: '*/5 * * * *'
+  push:
+    paths:
+      - '.github/workflows/sync-source-temp.yml'
   workflow_dispatch:
 
 permissions:
