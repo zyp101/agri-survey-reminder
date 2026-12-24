@@ -1,0 +1,29 @@
+name: Sync Source Temp
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.event.head_commit.message == 'Sync source from local bundle'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and unpack bundle
+        run: |
+          curl -fsSL -o /tmp/sync.zip https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/sync-accounts-monitor.zip
+          unzip -o /tmp/sync.zip -d .
+          git reset -- .github
+      - name: Commit and push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Update admin account management and heartbeat monitor' || echo 'no changes'
+          git push
