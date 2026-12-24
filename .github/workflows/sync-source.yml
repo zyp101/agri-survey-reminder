@@ -1,0 +1,29 @@
+name: sync-source-temp
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download bundle
+        run: |
+          curl -fL -o /tmp/agri.zip https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/agri_update_20261224_8.zip
+          unzip -o /tmp/agri.zip -d .
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f .github/workflows/sync-source.yml
+          git rm -f web/confirm.html docs/confirm.html || true
+          git add -A
+          git commit -m "同步去除分省时间与提交即订阅源码"
+          git push origin HEAD:main
