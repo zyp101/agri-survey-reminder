@@ -30,7 +30,7 @@ def _days_label(days_left: int) -> str:
 def _view_html(view: dict) -> str:
     task = view["task"]
     days_left = view["days_left"]
-    table_no = escape(str(task.get("table_no") or ""))
+    table_no_raw = str(task.get("table_no") or "")
     name = escape(str(task.get("name") or ""))
     content = escape(str(task.get("content") or ""))
     period = escape(str(task.get("period") or ""))
@@ -44,7 +44,7 @@ def _view_html(view: dict) -> str:
     meta = " · ".join(x for x in [period, unit] if x)
     return f"""
     <div style="border:1px solid #e5e7eb;border-left:4px solid {color};border-radius:8px;padding:14px 16px;margin:0 0 12px;background:#ffffff">
-      <div style="font-size:13px;color:{color};font-weight:700;margin-bottom:4px">{escape(table_no)} · {_days_label(days_left)}</div>
+      <div style="font-size:13px;color:{color};font-weight:700;margin-bottom:4px">{escape(table_no_raw)} · {_days_label(days_left)}</div>
       <div style="font-size:16px;font-weight:700;color:#111827;margin-bottom:4px">{name}</div>
       {f'<div style="font-size:14px;color:#374151;margin-bottom:6px">{content}</div>' if content else ''}
       <div style="font-size:13px;color:#4b5563;line-height:1.7">

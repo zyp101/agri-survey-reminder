@@ -72,24 +72,25 @@
   </div>
 
   <div id="loginCard" class="card login-card">
-    <h1>管理员登录</h1>
+    <h1>账号登录</h1>
     <form id="loginForm">
-      <div class="field"><label for="loginEmail">管理员邮箱</label><input id="loginEmail" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="loginEmail">邮箱</label><input id="loginEmail" type="email" autocomplete="username" required></div>
       <div class="field"><label for="loginPassword">密码</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
       <div class="actions"><button id="loginBtn" type="submit">登录</button></div>
       <div id="loginMsg" class="msg"></div>
     </form>
-    <div class="hint">管理员账号在 Supabase Authentication 中创建，邮箱需加入数据库表 <code>app_admins</code>。</div>
+    <div class="hint">管理员和录入员账号均在 Supabase Authentication 中创建，邮箱需加入数据库表 <code>app_admins</code> 并设置角色（admin / clerk）。</div>
   </div>
 
   <div id="app" class="hidden">
+    <div id="systemStatus" class="card hidden" style="padding:12px 16px;margin-bottom:14px"></div>
     <div class="tabs" id="tabs">
-      <button type="button" data-tab="types">调查业务</button>
-      <button type="button" data-tab="provinces" class="active">省份管理</button>
+      <button type="button" data-tab="types" data-admin-only="1">调查业务</button>
+      <button type="button" data-tab="provinces" class="active" data-admin-only="1">省份管理</button>
       <button type="button" data-tab="tasks">任务库</button>
       <button type="button" data-tab="inheritance">任务继承</button>
-      <button type="button" data-tab="subscribers">订阅者</button>
-      <button type="button" data-tab="logs">发送记录</button>
+      <button type="button" data-tab="subscribers" data-admin-only="1">订阅者</button>
+      <button type="button" data-tab="logs" data-admin-only="1">发送记录</button>
       <button type="button" data-tab="account">修改密码</button>
     </div>
 
@@ -201,7 +202,7 @@
     <section id="tab-inheritance" class="tab-panel hidden">
       <div class="card">
         <h2>设置任务继承</h2>
-        <div class="hint">先选择目标“省份 + 业务”，再选择要继承的“另外某省 · 同一业务”。例如：江苏省农业调查继承安徽省农业调查。唯一限制：不能继承自己；保存后，在该省的任务库中即可看到并使用继承来的任务。</div>
+        <div class="hint">先选择目标“省份 + 业务”，再选择要继承的“另外某省 · 同一业务”。例如：江苏省农业调查继承安徽省农业调查。限制：不能继承自己，也不能形成循环继承（如 A 继承 B、B 又继承 A）；保存后，在该省的任务库中即可看到并使用继承来的任务。</div>
         <form id="inheritForm">
           <div class="row">
             <div class="field"><label for="inheritTargetProvince">目标省份</label><select id="inheritTargetProvince"></select></div>
@@ -234,7 +235,7 @@
       <div class="card">
         <div class="split"><h2>订阅者</h2><div class="actions"><button type="button" class="secondary" id="refreshSubsBtn">刷新</button><span class="muted" id="subCount"></span></div></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>ID</th><th>邮箱</th><th>业务</th><th>省份</th><th>状态</th><th>周报日</th><th>订阅时间</th><th>退订时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>邮箱</th><th>业务</th><th>省份</th><th>状态</th><th>失败次数</th><th>最近发送</th><th>周报日</th><th>订阅时间</th><th>退订时间</th><th>操作</th></tr></thead>
           <tbody id="subscriberBody"></tbody>
         </table></div>
       </div>
@@ -275,11 +276,13 @@
   const state = {
     token: sessionStorage.getItem('agri_admin_token') || '',
     email: sessionStorage.getItem('agri_admin_email') || '',
+    role: '',
     surveyTypes: [], provinces: [], tasks: [], inheritance: [],
     editingTypeId: null, editingProvinceId: null, editingTaskId: null,
     activeTab: 'provinces',
     provinceSortDir: 'asc'
   };
+  const ADMIN_ONLY_TABS = new Set(['types', 'provinces', 'subscribers', 'logs']);
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? '' : v)
@@ -298,7 +301,61 @@
     $('app').classList.toggle('hidden', !loggedIn);
     $('logoutBtn').classList.toggle('hidden', !loggedIn);
     $('openPasswordBtn').classList.toggle('hidden', !loggedIn);
-    $('userLabel').textContent = loggedIn ? state.email : '';
+    if (!loggedIn) {
+      $('userLabel').textContent = '';
+      $('systemStatus').classList.add('hidden');
+      return;
+    }
+    const roleText = state.role === 'admin' ? '（管理员）' : (state.role === 'clerk' ? '（录入员）' : '');
+    $('userLabel').textContent = state.email + roleText;
+  }
+
+  function applyRoleUI() {
+    const isAdmin = state.role === 'admin';
+    document.querySelectorAll('#tabs button[data-admin-only]').forEach(btn => {
+      btn.classList.toggle('hidden', !isAdmin);
+    });
+    if (!isAdmin && ADMIN_ONLY_TABS.has(state.activeTab)) state.activeTab = 'tasks';
+    switchTab(state.activeTab || (isAdmin ? 'provinces' : 'tasks'));
+  }
+
+  async function fetchMyRole() {
+    const resp = await fetch(`${base}/rest/v1/rpc/get_my_role`, {
+      method: 'POST',
+      headers: authHeaders(state.token),
+      body: '{}'
+    });
+    if (!resp.ok) throw new Error('账号权限校验失败，请重新登录。');
+    const text = await resp.text();
+    let role = null;
+    try { role = JSON.parse(text); } catch (e) { role = text.trim().replace(/^"|"$/g, ''); }
+    if (role !== 'admin' && role !== 'clerk') return '';
+    return role;
+  }
+
+  async function loadSystemStatus() {
+    try {
+      const rows = await api('/rest/v1/app_meta?select=key,value,updated_at&key=eq.last_reminder_run');
+      const row = Array.isArray(rows) ? rows[0] : null;
+      const el = $('systemStatus');
+      if (!row) {
+        el.textContent = '系统状态：尚未记录提醒运行心跳（首次运行提醒任务后显示）。';
+        el.classList.remove('hidden');
+        return;
+      }
+      const v = row.value || {};
+      const when = row.updated_at ? new Date(row.updated_at) : null;
+      const ageH = when ? (Date.now() - when.getTime()) / 3600000 : 999;
+      const warn = ageH > 26;
+      const timeText = when ? when.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知时间';
+      el.innerHTML = `系统状态：上次提醒运行 <strong>${esc(timeText)}</strong>；发送 ${esc(v.sent ?? '—')} 封，失败 ${esc(v.failed ?? 0)} 封，延后 ${esc(v.deferred ?? 0)} 封。` +
+        (warn ? ' <span class="tag off">超过 26 小时未更新，请检查 cron-job.org 定时任务和 GitHub Actions。</span>' : ' <span class="tag on">运行正常</span>');
+      el.classList.remove('hidden');
+    } catch (e) {
+      const el = $('systemStatus');
+      el.textContent = '系统状态读取失败：' + (e.message || String(e));
+      el.classList.remove('hidden');
+    }
   }
 
   async function api(path, options = {}) {
@@ -339,10 +396,19 @@
     if (!resp.ok) throw new Error(data.error_description || data.msg || data.error || '登录失败');
     state.token = data.access_token;
     state.email = (data.user && data.user.email) || email;
+    state.role = await fetchMyRole();
+    if (!state.role) {
+      sessionStorage.removeItem('agri_admin_token');
+      sessionStorage.removeItem('agri_admin_email');
+      state.token = ''; state.email = ''; state.role = '';
+      throw new Error('该账号尚未分配后台权限，请联系管理员在 app_admins 中配置角色。');
+    }
     sessionStorage.setItem('agri_admin_token', state.token);
     sessionStorage.setItem('agri_admin_email', state.email);
     setLoggedIn(true);
+    applyRoleUI();
     await loadBaseData();
+    await loadSystemStatus();
   }
 
   async function validateSession() {
@@ -355,6 +421,13 @@
     }
     const user = await resp.json();
     state.email = user.email || state.email;
+    state.role = await fetchMyRole().catch(() => '');
+    if (!state.role) {
+      sessionStorage.removeItem('agri_admin_token');
+      sessionStorage.removeItem('agri_admin_email');
+      state.token = ''; state.email = ''; state.role = '';
+      return false;
+    }
     return true;
   }
 
@@ -377,7 +450,7 @@
     renderInheritance();
     syncInheritFormFromTarget();
     if (!state.surveyTypes.length && !state.tasks.length) {
-      msg('typeMsg', '未读取到数据：请确认已执行 supabase/migrate_survey_types.sql 和 migrate_task_inheritance.sql，且当前登录邮箱已写入 app_admins。', false);
+      msg('typeMsg', '未读取到数据：请确认已执行 supabase 迁移、当前登录邮箱已写入 app_admins 且 role 为 admin/clerk。', false);
     }
   }
 
@@ -485,11 +558,26 @@
 
   window.toggleType = async (id, active) => {
     try {
+      if (!active) {
+        const count = await countActiveSubscribers(`survey_type_id=eq.${id}`);
+        if (count === null) {
+          if (!window.confirm('无法读取该业务的有效订阅数，停用后其订阅者将暂停提醒。仍要停用吗？')) return;
+        } else if (count > 0 && !window.confirm(`停用该业务将暂停 ${count} 个有效订阅者的任务提醒（订阅记录保留，重新启用后恢复）。仍要停用吗？`)) return;
+      }
       await api(`/rest/v1/survey_types?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
       await loadBaseData();
       msg('typeMsg', active ? '业务已启用。' : '业务已停用。', true);
     } catch (e) { msg('typeMsg', e.message, false); }
   };
+
+  async function countActiveSubscribers(filter) {
+    try {
+      const rows = await api(`/rest/v1/subscribers?select=id&status=eq.active&${filter}`);
+      return Array.isArray(rows) ? rows.length : 0;
+    } catch (e) {
+      return null;
+    }
+  }
 
   window.deleteType = async (id) => {
     const t = state.surveyTypes.find(x => Number(x.id) === Number(id));
@@ -590,6 +678,12 @@
 
   window.toggleProvince = async (id, active) => {
     try {
+      if (!active) {
+        const count = await countActiveSubscribers(`province_id=eq.${id}`);
+        if (count === null) {
+          if (!window.confirm('无法读取该省份的有效订阅数，停用后其订阅者将暂停提醒。仍要停用吗？')) return;
+        } else if (count > 0 && !window.confirm(`停用该省份将暂停 ${count} 个有效订阅者的任务提醒（订阅记录保留，重新启用后恢复）。仍要停用吗？`)) return;
+      }
       await api(`/rest/v1/provinces?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
       await loadBaseData();
       msg('provinceMsg', active ? '省份已启用。' : '省份已停用。', true);
@@ -971,7 +1065,12 @@
     const own = tasksForPair(pid, tid);
     const activeOwn = activeTasksForPair(pid, tid);
     if (activeOwn.length) return `<span class="tag on">自有任务 ${activeOwn.length} 条（优先使用）</span>`;
-    if (own.length && !activeOwn.length) return '<span class="tag off">自有任务均已停用（当前按继承生效）</span>';
+    if (own.length && !activeOwn.length) {
+      const eff = resolveEffectiveLibrary(pid, tid);
+      return eff
+        ? `<span class="tag off">自有任务均已停用（当前按继承：${esc(eff.label)}）</span>`
+        : '<span class="tag off">自有任务均已停用（未配置有效继承）</span>';
+    }
     if (!cur) return '<span class="tag">未继承</span>';
     const eff = resolveEffectiveLibrary(pid, tid);
     if (eff) return `<span class="tag on">生效：${esc(eff.label)}（${eff.count} 条）</span>`;
@@ -1089,6 +1188,23 @@
     } catch (e) { msg('inheritanceMsg', e.message, false); }
   }
 
+  function inheritanceWouldCycle(pid, tid, sp, st) {
+    let curProvince = Number(sp);
+    let curType = Number(st);
+    const seen = new Set();
+    while (curProvince && curType) {
+      if (curProvince === Number(pid) && curType === Number(tid)) return true;
+      const key = `${curProvince}:${curType}`;
+      if (seen.has(key)) return true;
+      seen.add(key);
+      const link = state.inheritance.find(x => Number(x.province_id) === curProvince && Number(x.survey_type_id) === curType);
+      if (!link) break;
+      curProvince = Number(link.source_province_id);
+      curType = Number(link.source_survey_type_id);
+    }
+    return false;
+  }
+
   async function saveInheritance(evt) {
     if (evt) evt.preventDefault();
     const pid = Number($('inheritTargetProvince').value || 0);
@@ -1098,6 +1214,9 @@
     if (!sp) return msg('inheritanceMsg', '请选择继承来源省份。', false);
     if (sp === pid) return msg('inheritanceMsg', '不能继承自己，请选择其他省份。', false);
     const st = tid;
+    if (inheritanceWouldCycle(pid, tid, sp, st)) {
+      return msg('inheritanceMsg', '该设置会形成循环继承（例如 A 继承 B、B 又继承 A），请改选其他来源省份。', false);
+    }
     try {
       await api('/rest/v1/task_inheritance?on_conflict=province_id,survey_type_id', {
         method: 'POST',
@@ -1116,21 +1235,32 @@
 
   async function loadSubscribers() {
     try {
-      const rows = await api('/rest/v1/subscribers?select=id,email,province_id,survey_type_id,status,digest_weekday,created_at,unsubscribed_at,confirmed_at&order=created_at.desc&limit=500');
+      const rows = [];
+      const pageSize = 1000;
+      while (true) {
+        const batch = await api(`/rest/v1/subscribers?select=id,email,province_id,survey_type_id,status,digest_weekday,created_at,unsubscribed_at,confirmed_at,failure_count,last_error,last_sent_at&order=created_at.desc,id.desc&limit=${pageSize}&offset=${rows.length}`);
+        if (!Array.isArray(batch) || !batch.length) break;
+        rows.push(...batch);
+        if (batch.length < pageSize) break;
+      }
       const pmap = new Map(state.provinces.map(p => [Number(p.id), p.name]));
       const active = rows.filter(r => r.status === 'active').length;
-      const pending = rows.filter(r => r.status === 'pending').length;
-      $('subCount').textContent = `共 ${rows.length} 条，已生效 ${active} 条，待确认 ${pending} 条`;
-      const statusText = { active: '已订阅', pending: '待确认', unsubscribed: '已退订' };
+      const unsubscribed = rows.filter(r => r.status === 'unsubscribed').length;
+      const bounced = rows.filter(r => r.status === 'bounced').length;
+      $('subCount').textContent = `共 ${rows.length} 条，已生效 ${active} 条，已退订 ${unsubscribed} 条，发送异常 ${bounced} 条`;
+      const statusText = { active: '已订阅', pending: '待确认（历史）', unsubscribed: '已退订', bounced: '发送异常' };
+      const fmt = (v) => v ? new Date(v).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '';
       $('subscriberBody').innerHTML = rows.map(r => `
         <tr>
           <td>${esc(r.id)}</td><td>${esc(r.email)}</td><td>${esc(typeName(r.survey_type_id))}</td><td>${esc(pmap.get(Number(r.province_id)) || r.province_id)}</td>
           <td><span class="tag ${r.status === 'active' ? 'on' : 'off'}">${esc(statusText[r.status] || r.status)}</span></td>
+          <td title="${esc(r.last_error || '')}">${esc(r.failure_count || 0)}</td>
+          <td>${esc(fmt(r.last_sent_at))}</td>
           <td>${esc(r.digest_weekday || '')}</td>
-          <td>${esc(r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
-          <td>${esc(r.unsubscribed_at ? new Date(r.unsubscribed_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
+          <td>${esc(fmt(r.created_at))}</td>
+          <td>${esc(fmt(r.unsubscribed_at))}</td>
           <td><button type="button" class="danger small" onclick="deleteSubscriber(${Number(r.id)})">删除</button></td>
-        </tr>`).join('') || '<tr><td colspan="9" class="muted">暂无订阅者</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="11" class="muted">暂无订阅者</td></tr>';
     } catch (e) { $('subCount').textContent = e.message; }
   }
 
@@ -1204,11 +1334,12 @@
   }
 
   function switchTab(tab) {
+    if (state.role !== 'admin' && ADMIN_ONLY_TABS.has(tab)) tab = 'tasks';
     state.activeTab = tab;
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + tab));
-    if (tab === 'subscribers') loadSubscribers();
-    if (tab === 'logs') loadLogs();
+    if (tab === 'subscribers' && state.role === 'admin') loadSubscribers();
+    if (tab === 'logs' && state.role === 'admin') loadLogs();
     if (tab === 'inheritance') renderInheritance();
   }
 
@@ -1232,7 +1363,8 @@
     $('logoutBtn').addEventListener('click', () => {
       sessionStorage.removeItem('agri_admin_token');
       sessionStorage.removeItem('agri_admin_email');
-      state.token = ''; state.email = '';
+      state.token = ''; state.email = ''; state.role = '';
+      state.activeTab = 'provinces';
       setLoggedIn(false);
       msg('loginMsg', '已退出登录。', true);
     });
@@ -1262,7 +1394,9 @@
       const ok = await validateSession().catch(() => false);
       if (ok) {
         setLoggedIn(true);
-        try { await loadBaseData(); } catch (e) { msg('provinceMsg', e.message, false); }
+        applyRoleUI();
+        try { await loadBaseData(); } catch (e) { $('loginMsg').textContent = e.message; }
+        await loadSystemStatus();
       } else { setLoggedIn(false); }
     } else { setLoggedIn(false); }
   }

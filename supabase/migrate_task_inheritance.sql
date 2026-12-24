@@ -2,7 +2,14 @@
 -- 前置：已执行 migrate_survey_types.sql
 -- 目标：系统中只保留“安徽省 · 农业调查”任务库；其他省份和业务通过 task_inheritance 继承该任务库。
 
--- 1. 任务表增加归属省份，并清理非“安徽省农业调查”的重复任务
+-- 初始化标记表：存在 default_inheritance_seeded 后，重跑本文件不会再清理任务或恢复默认继承。
+create table if not exists public.app_meta (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+-- 1. 任务表增加归属省份，并清理非“安徽省农业调查”的重复任务（仅首次初始化执行）
 alter table public.tasks
   add column if not exists province_id bigint references public.provinces(id);
 
@@ -11,6 +18,10 @@ declare
   v_ah bigint;
   v_ny bigint;
 begin
+  if exists (select 1 from public.app_meta where key = 'default_inheritance_seeded') then
+    return;
+  end if;
+
   select id into v_ah from public.provinces where code = 'AH';
   select id into v_ny from public.survey_types where code = 'NY';
   if v_ah is null or v_ny is null then
@@ -65,14 +76,27 @@ grant select, insert, update, delete on public.task_inheritance to authenticated
 grant all on table public.task_inheritance to service_role;
 
 -- 3. 默认：跨省同业务继承——其他省份的“农业调查”继承“安徽省 · 农业调查”
-insert into public.task_inheritance (
-  province_id, survey_type_id, source_province_id, source_survey_type_id
-)
-select p.id, ny.id, ah.id, ny.id
-from public.provinces p
-cross join (select id from public.provinces where code = 'AH') ah
-cross join (select id from public.survey_types where code = 'NY') ny
-where p.id <> ah.id
-on conflict (province_id, survey_type_id) do nothing;
+-- 仅在首次初始化时执行；完成后写入 app_meta 标记，重跑不会再恢复已删除的默认继承。
+do $$
+begin
+  if exists (select 1 from public.app_meta where key = 'default_inheritance_seeded') then
+    return;
+  end if;
+
+  insert into public.task_inheritance (
+    province_id, survey_type_id, source_province_id, source_survey_type_id
+  )
+  select p.id, ny.id, ah.id, ny.id
+  from public.provinces p
+  cross join (select id from public.provinces where code = 'AH') ah
+  cross join (select id from public.survey_types where code = 'NY') ny
+  where p.id <> ah.id
+  on conflict (province_id, survey_type_id) do nothing;
+
+  insert into public.app_meta (key, value)
+  values ('default_inheritance_seeded', jsonb_build_object('seeded_at', now()))
+  on conflict (key) do nothing;
+end;
+$$;
 
 notify pgrst, 'reload schema';

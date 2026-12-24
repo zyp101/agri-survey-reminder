@@ -33,7 +33,7 @@ def fetch_data() -> dict:
         tasks = sb.select(
             "tasks",
             "id,province_id,survey_type_id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
-            params={"order": "sort_order.asc,id.asc"},
+            params={"active": "eq.true", "order": "sort_order.asc,id.asc"},
         )
         inheritance = sb.select(
             "task_inheritance",

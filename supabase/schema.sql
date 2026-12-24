@@ -1,8 +1,6 @@
 -- 农业调查任务提醒 - Supabase PostgreSQL 数据库结构
--- 在 Supabase SQL Editor 中依次执行本文件、seed_anhui.sql、migrate_hardening.sql、migrate_survey_types.sql、migrate_task_inheritance.sql、migrate_inheritance_same_business.sql、migrate_direct_subscribe.sql
--- 说明：所有日期只存 MM-DD，按年循环计算；不依赖 Excel。
--- 安全加固（双重确认订阅、限流、确认邮件）见 migrate_hardening.sql，会覆盖本文件中的订阅 RPC。
--- 调查业务（农业调查/农村调查）、全部省份兵团见 migrate_survey_types.sql；单主任务库与任务继承见 migrate_task_inheritance.sql；同业务跨省继承约束见 migrate_inheritance_same_business.sql；订阅提交即生效见 migrate_direct_subscribe.sql。
+-- 注意：本文件是历史基础结构，完整初始化顺序请以 README.md 为准。
+-- 订阅、角色、任务继承等最终逻辑由后续迁移统一维护；不要单独重跑旧迁移覆盖现行配置。
 
 create extension if not exists pgcrypto;
 
@@ -227,64 +225,9 @@ grant all on all sequences in schema public to service_role;
 grant usage, select on all sequences in schema public to authenticated;
 
 -- ============================================================
--- 4. 订阅 / 退订 RPC（匿名可调用，security definer）
+-- 4. 退订 RPC（匿名可调用，security definer）
 -- ============================================================
-
-create or replace function public.subscribe_task_reminder(
-  p_email text,
-  p_province_id bigint,
-  p_honeypot text default ''
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  v_email text := lower(trim(coalesce(p_email, '')));
-  v_weekday smallint;
-  v_id bigint;
-begin
-  -- 蜜罐字段：机器人填写后直接拒绝
-  if coalesce(trim(p_honeypot), '') <> '' then
-    raise exception '订阅请求无效';
-  end if;
-
-  if v_email !~ '^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$' then
-    raise exception '邮箱格式不正确';
-  end if;
-
-  if not exists (
-    select 1 from public.provinces
-    where id = p_province_id and active = true
-  ) then
-    raise exception '所选省份不存在或未启用';
-  end if;
-
-  -- 按邮箱哈希稳定分配周报日：1=周一 ... 7=周日
-  v_weekday := ((abs(hashtext(v_email)) % 7) + 1)::smallint;
-
-  insert into public.subscribers (
-    email, province_id, status, unsubscribe_token, digest_weekday, unsubscribed_at
-  )
-  values (
-    v_email, p_province_id, 'active', gen_random_uuid(), v_weekday, null
-  )
-  on conflict (email) do update set
-    province_id = excluded.province_id,
-    status = 'active',
-    unsubscribe_token = gen_random_uuid(),
-    digest_weekday = excluded.digest_weekday,
-    unsubscribed_at = null,
-    updated_at = now()
-  returning id into v_id;
-
-  return jsonb_build_object('ok', true, 'subscriber_id', v_id);
-end;
-$$;
-
-revoke all on function public.subscribe_task_reminder(text, bigint, text) from public;
-grant execute on function public.subscribe_task_reminder(text, bigint, text) to anon, authenticated;
+-- 订阅 RPC 统一由 migrate_direct_subscribe.sql 创建；本文件不再保留旧的 3 参数确认版订阅函数。
 
 create or replace function public.unsubscribe_by_token(p_token uuid)
 returns jsonb

@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from urllib.parse import quote
+
+import requests
 
 from .brevo import BrevoClient
 from .config import get_env, load_env, require_env
@@ -38,7 +40,7 @@ def _load_data(sb: SupabaseClient, today: date):
     )
     subscribers = sb.select(
         "subscribers",
-        "id,email,province_id,survey_type_id,status,unsubscribe_token,digest_weekday,confirmed_at",
+        "id,email,province_id,survey_type_id,status,unsubscribe_token,digest_weekday,confirmed_at,failure_count,last_sent_at",
         params={"status": "eq.active", "confirmed_at": "not.is.null", "order": "id.asc"},
     )
     logs = sb.select(
@@ -107,8 +109,6 @@ def run(
         )
         for row in inheritance
     }
-    schedules_by_province: dict[int, dict[int, dict]] = {}
-
     sent_today = {
         int(log["subscriber_id"])
         for log in logs
@@ -134,7 +134,7 @@ def run(
                 continue
             views_cache[cache_key] = build_task_views(
                 resolved_tasks,
-                schedules_by_province.get(pid, {}),
+                {},
                 today,
                 deadline_mode=deadline_mode,
             )
@@ -169,6 +169,7 @@ def run(
     sent_count = 0
     failed_count = 0
     log_failed_count = 0
+    state_failed_count = 0
 
     for cand in selected:
         subscriber = cand["subscriber"]
@@ -219,6 +220,15 @@ def run(
             log_row["status"] = "sent"
             log_row["message_id"] = message_id or None
             sent_count += 1
+            try:
+                sb.patch(
+                    "subscribers",
+                    {"id": f"eq.{int(subscriber['id'])}"},
+                    {"last_sent_at": datetime.now(timezone.utc).isoformat()},
+                )
+            except Exception as exc:  # noqa: BLE001
+                state_failed_count += 1
+                print(f"⚠️ 更新最近发送时间失败 {email}: {exc}", file=sys.stderr)
             if verbose:
                 print(f"✅ 已发送 {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | {message_id}")
         except Exception as exc:  # noqa: BLE001 - 单封失败不能中断整批
@@ -226,6 +236,18 @@ def run(
             log_row["status"] = "failed"
             log_row["error"] = str(exc)[:1000]
             print(f"❌ 发送失败 {email}: {exc}", file=sys.stderr)
+            if _is_recipient_failure(exc):
+                fail_count = int(subscriber.get("failure_count") or 0) + 1
+                patch = {"failure_count": fail_count, "last_error": str(exc)[:500]}
+                if fail_count >= 5:
+                    patch["status"] = "bounced"
+                try:
+                    sb.patch("subscribers", {"id": f"eq.{int(subscriber['id'])}"}, patch)
+                    if patch.get("status") == "bounced":
+                        print(f"⚠️ 邮箱连续失败 {fail_count} 次，已暂停订阅：{email}", file=sys.stderr)
+                except Exception as patch_exc:  # noqa: BLE001
+                    state_failed_count += 1
+                    print(f"⚠️ 更新订阅失败次数失败 {email}: {patch_exc}", file=sys.stderr)
 
         try:
             sb.upsert("send_log", [log_row], "send_date,subscriber_id")
@@ -242,6 +264,7 @@ def run(
         "sent": sent_count,
         "failed": failed_count,
         "log_failed": log_failed_count,
+        "state_failed": state_failed_count,
         "deferred": len(deferred),
         "daily_cap": max_daily,
     }
@@ -253,7 +276,59 @@ def run(
             "如需完全免费，请保持每日实际发送量在 280 封以内。",
             file=sys.stderr,
         )
+    if not dry_run:
+        _write_heartbeat(sb, summary, verbose=verbose)
+        _ping_healthcheck(summary, verbose=verbose)
     return summary
+
+
+def _is_recipient_failure(exc: Exception) -> bool:
+    """仅对明确的收件邮箱问题累计失败次数，避免把发件人或系统故障误判为所有邮箱异常。"""
+    text = str(exc).lower()
+    if "brevo 返回 400" not in text and "brevo 返回 422" not in text:
+        return False
+    if "sender" in text:
+        return False
+    return any(token in text for token in ("invalid email", "invalid_email", "recipient", "email address"))
+
+
+def _write_heartbeat(sb: SupabaseClient, summary: dict, *, verbose: bool = True) -> None:
+    """把最近一次提醒运行结果写入 app_meta，供管理后台检查定时任务是否正常。"""
+    payload = dict(summary)
+    payload["finished_at"] = datetime.now(timezone.utc).isoformat()
+    try:
+        sb.upsert(
+            "app_meta",
+            [{"key": "last_reminder_run", "value": payload}],
+            "key",
+        )
+    except Exception as exc:  # noqa: BLE001
+        if verbose:
+            print(f"⚠️ 写入提醒心跳失败：{exc}", file=sys.stderr)
+
+
+def _ping_healthcheck(summary: dict, *, verbose: bool = True) -> None:
+    """可选：配置 HEALTHCHECK_PING_URL 后，向 Healthchecks.io 发送成功/失败心跳。"""
+    url = (get_env("HEALTHCHECK_PING_URL") or "").strip()
+    if not url:
+        return
+    ok = not (
+        summary.get("failed")
+        or summary.get("log_failed")
+        or summary.get("state_failed")
+        or summary.get("deferred")
+    )
+    target = url.rstrip("/") + ("" if ok else "/fail")
+    params = {
+        "sent": summary.get("sent", 0),
+        "failed": summary.get("failed", 0),
+        "deferred": summary.get("deferred", 0),
+    }
+    try:
+        requests.get(target, params=params, timeout=10)
+    except Exception as exc:  # noqa: BLE001
+        if verbose:
+            print(f"⚠️ Healthcheck 心跳发送失败：{exc}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:

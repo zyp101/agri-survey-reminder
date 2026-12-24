@@ -16,9 +16,12 @@
 - 不维护分省时间覆盖，展示和提醒统一使用任务库中的默认时间；
 - 7 天内到期的任务：**每日提醒**；
 - 8–90 天内到期的任务：**每周汇总一次**（按邮箱哈希分配到周一至周日，分摊发送量）；
-- 每日提醒发送量硬上限 **280 封**，超过后顺延；
+- 每日提醒发送量硬上限 **280 封**，超过后顺延；同一紧急程度和截止天数下，优先发送给最久未收到邮件的订阅者，避免固定偏向低 ID；
 - 订阅提交后立即生效，不需要邮箱确认；同一邮箱可按业务分别订阅；
-- 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订。
+- 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订；
+- 收件邮箱连续失败 5 次会标记为“发送异常（bounced）”，停止继续重试；
+- 发送失败/达到上限延后时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳；
+- 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：录入员可维护任务库和任务继承，不能管理业务/省份、订阅者、发送日志。
 
 ## 目录结构
 
@@ -38,9 +41,10 @@ supabase/
   seed_anhui.sql           # 安徽 66 条任务初始数据
   migrate_hardening.sql    # 限流、历史确认函数（可重复执行）
   migrate_survey_types.sql    # 调查业务、全部省份与兵团迁移（可重复执行）
-  migrate_task_inheritance.sql # 单主任务库与任务继承迁移（可重复执行）
-  migrate_inheritance_same_business.sql # 任务继承统一为同业务跨省继承（可重复执行）
-  migrate_direct_subscribe.sql # 订阅改为提交即生效（可重复执行，须最后执行）
+  migrate_task_inheritance.sql # 单主任务库与任务继承迁移（历史文件；已加初始化标记保护）
+  migrate_inheritance_same_business.sql # 同业务跨省继承约束（历史文件；已加初始化标记保护）
+  migrate_audit_fixes.sql # 审计整改：app_meta、角色/RLS、订阅状态字段、日期与继承触发器
+  migrate_direct_subscribe.sql # 订阅提交即生效（须最后执行；含原子 upsert 与通用返回）
 web/
   index.html          # 展示 + 分省订阅
   admin.html          # 管理后台
@@ -60,13 +64,31 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
    - `supabase/migrate_survey_types.sql`（业务类型、32 个省级行政区及兵团）
    - `supabase/migrate_task_inheritance.sql`（主任务库与任务继承表）
    - `supabase/migrate_inheritance_same_business.sql`（清理跨业务继承，统一为同业务跨省继承，并添加数据库约束）
-   - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认）
-3. 在 Authentication → Users 中创建管理员账号（邮箱 + 密码）；勾选 **Auto Confirm User**，并在 Authentication → Sign In / Up 中关闭公开注册。
-4. 在 SQL Editor 中把管理员邮箱写入 `app_admins`：
+   - `supabase/migrate_audit_fixes.sql`（角色、RLS、订阅状态字段、日期与继承循环校验）
+   - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认；必须最后执行）
+3. 在 Authentication → Users 中创建 **管理员** 账号（邮箱 + 密码）；勾选 **Auto Confirm User**，并在 Authentication → Sign In / Up 中关闭公开注册。
+4. 在 SQL Editor 中把管理员邮箱写入 `app_admins`（默认角色 admin）：
 
 ```sql
-insert into public.app_admins(email) values ('你的管理员邮箱@example.com');
+insert into public.app_admins(email, role) values ('你的管理员邮箱@example.com', 'admin');
 ```
+
+如需录入员账号：
+
+1. 在 Authentication → Users 中再创建一个账号（邮箱 + 密码，勾选 Auto Confirm User）；
+2. 在 SQL Editor 中写入录入员角色：
+
+```sql
+insert into public.app_admins(email, role) values ('录入员邮箱@example.com', 'clerk');
+```
+
+也可以随时调整已有账号角色：
+
+```sql
+update public.app_admins set role = 'clerk' where lower(email) = lower('录入员邮箱@example.com');
+```
+
+当前项目已创建录入员账号：`zyp101zyp+clerk@gmail.com`（初始密码见交付说明，请登录后立即修改）。
 
 5. （可选，仅兼容历史确认流程）将 Brevo API Key 写入 Supabase Vault：
 
@@ -82,10 +104,11 @@ select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', '历史确�
 
 安全说明：
 
-- 匿名访问只能读取启用的省份和任务；
-- 订阅者邮箱只有管理员可读，公开页面无法查询；
-- 管理后台登录后也必须在 `app_admins` 中才能写入；
-- 订阅提交后立即生效，不做邮箱确认；
+- 匿名访问只能读取启用的省份、业务和任务；
+- 订阅者邮箱只有管理员（admin）可读；录入员（clerk）不可读订阅者和发送日志；
+- 录入员可以维护任务库和任务继承，但不能新增/修改业务与省份；
+- 管理后台登录后必须在 `app_admins` 中且角色有效；
+- 订阅提交后立即生效，不做邮箱确认，RPC 统一返回 `subscribed`，不暴露邮箱是否已订阅；
 - 订阅 RPC 内置限流：同一邮箱每小时最多 3 次、同一 IP 每小时最多 20 次；
 - 每封提醒邮件底部附带随机 UUID 取消订阅链接，调用 `unsubscribe_by_token` 即可退订。
 
@@ -116,6 +139,7 @@ select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', '历史确�
 - `PUBLIC_SITE_URL`（默认 `https://zyp101.github.io`）
 - `MAX_DAILY_EMAILS`（默认 `280`，上限 `300`）
 - `REMINDER_DEADLINE_MODE`：`city_first`（默认，优先市县时间，没有则省级）或 `province_first`
+- `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等心跳监控的 ping URL；发送失败、日志写入失败或达到 280 封上限出现延后时自动请求 `/fail` 触发告警
 - `PAGES_REPO`（默认 `zyp101/zyp101.github.io`）、`PAGES_BRANCH`（默认 `main`）
 
 ## 四、本地验证
@@ -146,7 +170,9 @@ py -3 -m agri_reminder.reminder --dry-run
 
 - 只监听 `workflow_dispatch`（手动/外部触发），不依赖 GitHub 自带的 schedule（自带 cron 可能延迟）；
 - 执行 `python -m agri_reminder.reminder`；
-- 发送后可选刷新 GitHub Pages 快照（失败不影响发信）。
+- 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
+- 每次成功后把运行摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”及超过 26 小时未更新警告；
+- 配置 `HEALTHCHECK_PING_URL` 后，Healthchecks.io 可在外层监控是否按时触发；即使 cron-job.org 暂停也能收到告警。
 
 在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建一个每日任务：
 
@@ -170,13 +196,15 @@ Token 权限要求：
 ## 六、管理后台使用
 
 - 访问 `https://zyp101.github.io/admin.html`；
-- 用 Supabase Auth 管理员邮箱/密码登录；
-- **调查业务**：新增/编辑/启停/删除调查业务（如农业调查、农村调查）；
-- **省份管理**：维护全部省份及新疆生产建设兵团，启用/停用/删除；列表“序号”显示行政区划代码前两位（如安徽省 34、新疆生产建设兵团 66），点击“序号”表头可切换升序/降序；
+- 用 Supabase Auth 邮箱/密码登录，登录后按角色显示功能：
+  - **管理员（admin）**：业务、省份、任务库、任务继承、订阅者、发送记录、修改密码；
+  - **录入员（clerk）**：任务库、任务继承、修改密码；业务和省份只读（用于任务选择），看不到订阅者和发送记录；
+- **调查业务**：管理员新增/编辑/启停/删除调查业务（如农业调查、农村调查）；
+- **省份管理**：管理员维护全部省份及新疆生产建设兵团，启用/停用/删除；停用业务或省份前会提示受影响的有效订阅者数量；列表“序号”显示行政区划代码前两位（如安徽省 34、新疆生产建设兵团 66），点击“序号”表头可切换升序/降序；
 - **任务库**：先选择省份和业务；有自有任务时显示并可编辑；无自有任务但配置了继承时，直接显示继承来的任务，可直接在本省编辑、启用/停用或删除（首次操作会复制为本省独立任务库并解除继承关系，不影响来源省）；
-- **任务继承**：目标省份 + 目标业务只能继承另一个省份的同一业务（来源业务固定同目标业务），不能继承自己；下方列表显示已有继承关系，可筛选、编辑或删除；
-- **订阅者**：查看订阅状态（含业务列），支持删除订阅记录；
-- **发送记录**：查看最近发送日志（含业务列）；
+- **任务继承**：目标省份 + 目标业务只能继承另一个省份的同一业务（来源业务固定同目标业务），不能继承自己，也不能形成循环继承；下方列表显示已有继承关系，可筛选、编辑或删除；
+- **订阅者**：管理员查看全部订阅状态（含业务列、失败次数、最近发送时间），支持删除订阅记录；`bounced` 表示连续失败已暂停；
+- **发送记录**：管理员查看最近发送日志（含业务列）；
 - **修改密码**：登录后点击顶部“修改密码”。
 
 订阅流程：
@@ -185,7 +213,7 @@ Token 权限要求：
 - 提交后立即生效，无需邮箱确认；
 - 同一邮箱可按业务分别订阅；再次提交可更换省份；
 - 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订；
-- 管理后台看到的 `active` 表示订阅生效，`unsubscribed` 表示已取消订阅。
+- 管理后台看到的 `active` 表示订阅生效，`unsubscribed` 表示已取消订阅，`bounced` 表示连续失败已暂停发送。
 
 ## 七、GitHub 安全设置
 

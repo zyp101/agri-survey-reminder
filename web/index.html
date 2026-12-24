@@ -93,6 +93,7 @@
   .msg.err { color: #b91c1c; }
   .hint { font-size: 12px; color: #6b7280; margin-top: 8px; line-height: 1.7; }
   .footer { color: rgba(255,255,255,.88); text-align: center; font-size: 13px; margin-top: 28px; line-height: 1.8; }
+  .snapshot-notice { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; line-height: 1.7; }
   .hidden { display: none !important; }
   @media (max-width: 760px) {
     .subscribe { grid-template-columns: 1fr; }
@@ -109,6 +110,10 @@
   <div class="hero">
     <h1>📊 统计调查任务时间表</h1>
     <p>按月份查看全年上报任务、时间期限与剩余天数；紧急任务每日提醒，非紧急任务每周汇总</p>
+  </div>
+
+  <div id="snapshotNotice" class="snapshot-notice hidden">
+    当前显示的是静态快照数据（生成于 <span id="snapshotTime">—</span>），可能不是最新配置；管理后台修改的数据在 Supabase 正常时会实时显示。
   </div>
 
   <div class="panel">
@@ -234,27 +239,22 @@
   }
 
   function normalize(data) {
-    let surveyTypes = (data.survey_types || []).map(t => ({ ...t, id: Number(t.id), active: t.active !== false, sort_order: Number(t.sort_order || 100) }))
+    const surveyTypes = (data.survey_types || []).map(t => ({ ...t, id: Number(t.id), active: t.active !== false, sort_order: Number(t.sort_order || 100) }))
       .filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-    if (!surveyTypes.length) surveyTypes = [{ id: 1, name: '农业调查', code: 'NY', active: true, sort_order: 1 }];
     const typeIds = new Set(surveyTypes.map(t => t.id));
-    const defaultTypeId = (surveyTypes.find(t => t.code === 'NY') || surveyTypes[0]).id;
     const provinces = (data.provinces || []).map(p => ({ ...p, id: Number(p.id), active: p.active !== false, sort_order: Number(p.sort_order || 100) }))
       .filter(p => p.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-    const masterProvince = provinces.find(p => p.code === 'AH') || provinces[0] || null;
-    const defaultProvinceId = masterProvince ? masterProvince.id : 1;
-    const tasks = (data.tasks || []).map(t => {
-      const typeId = Number(t.survey_type_id || defaultTypeId);
-      return {
-        ...t,
-        id: Number(t.id),
-        province_id: Number(t.province_id || defaultProvinceId),
-        survey_type_id: typeIds.has(typeId) ? typeId : defaultTypeId,
-        sort_order: Number(t.sort_order || 100),
-        active: t.active !== false
-      };
-    }).filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
     const provinceIds = new Set(provinces.map(p => p.id));
+    // 未知/已停用业务或省份的任务直接忽略，绝不兜底挂到“农业调查”或其他省份。
+    const tasks = (data.tasks || []).map(t => ({
+      ...t,
+      id: Number(t.id),
+      province_id: Number(t.province_id),
+      survey_type_id: Number(t.survey_type_id),
+      sort_order: Number(t.sort_order || 100),
+      active: t.active !== false
+    })).filter(t => t.active && typeIds.has(t.survey_type_id) && provinceIds.has(t.province_id))
+      .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
     let inheritance = (data.task_inheritance || []).map(x => ({
       province_id: Number(x.province_id),
       survey_type_id: Number(x.survey_type_id),
@@ -624,11 +624,7 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
-      if (data.status === 'already_active') {
-        setSubscribeMsg(`该邮箱已订阅${surveyType ? surveyType.name : '当前业务'}的当前省份，无需重复提交。如需更换省份，请选择其他省份后重新提交。`, true);
-      } else {
-        setSubscribeMsg('订阅成功，提醒将发送至该邮箱。如需取消，点击每封提醒邮件底部的“取消订阅”链接即可。', true);
-      }
+      setSubscribeMsg('提交成功，提醒将发送至该邮箱。如需取消，点击每封提醒邮件底部的“取消订阅”链接即可。', true);
       $('subEmail').value = '';
     } catch (err) {
       setSubscribeMsg(err.message || '订阅失败，请稍后重试。', false);
@@ -667,10 +663,26 @@
 
     try {
       let data = null;
+      let fallbackRaw = null;
       try { data = await fetchSupabase(); } catch (e) { /* fall through */ }
-      if (!data && window.APP_DATA_FALLBACK) data = normalize(window.APP_DATA_FALLBACK);
-      if (!data) data = await loadFallback();
+      if (!data && window.APP_DATA_FALLBACK) {
+        fallbackRaw = window.APP_DATA_FALLBACK;
+        data = normalize(fallbackRaw);
+      }
+      if (!data) {
+        const resp = await fetch('data.json', { cache: 'no-store' });
+        if (!resp.ok) throw new Error('data.json 加载失败');
+        fallbackRaw = await resp.json();
+        data = normalize(fallbackRaw);
+      }
       state.data = data;
+      if (fallbackRaw) {
+        const rawTime = fallbackRaw.generated_at ? new Date(fallbackRaw.generated_at) : null;
+        $('snapshotTime').textContent = rawTime && !isNaN(rawTime)
+          ? rawTime.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
+          : '未知时间';
+        $('snapshotNotice').classList.remove('hidden');
+      }
       populateSelects();
       render();
     } catch (err) {

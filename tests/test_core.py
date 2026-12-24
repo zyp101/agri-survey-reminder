@@ -93,6 +93,15 @@ class TaskLogicTests(unittest.TestCase):
         ordered = sort_candidates(candidates)
         self.assertEqual(ordered[0]["subscriber"]["id"], 1)
 
+    def test_same_priority_prefers_least_recently_sent(self):
+        candidates = [
+            {"kind": "urgent", "subscriber": {"id": 1, "last_sent_at": "2026-12-24T00:00:00+00:00"}, "urgent": [{"days_left": 3}], "nonurgent": []},
+            {"kind": "urgent", "subscriber": {"id": 2, "last_sent_at": "2026-12-20T00:00:00+00:00"}, "urgent": [{"days_left": 3}], "nonurgent": []},
+            {"kind": "urgent", "subscriber": {"id": 3, "last_sent_at": None}, "urgent": [{"days_left": 3}], "nonurgent": []},
+        ]
+        ordered = sort_candidates(candidates)
+        self.assertEqual([c["subscriber"]["id"] for c in ordered], [3, 2, 1])
+
     def test_render_email_contains_unsubscribe(self):
         views = build_task_views(self.tasks, {}, date(2026, 7, 18))
         urgent, nonurgent, exempt = split_views(views)
@@ -110,6 +119,27 @@ class TaskLogicTests(unittest.TestCase):
         self.assertIn("取消订阅", html)
         self.assertIn("取消订阅：https://zyp101.github.io/unsubscribe.html?token=abc", text)
         self.assertIn("早稻产量预计", html)
+
+    def test_render_escapes_table_no_once(self):
+        views = build_task_views([{**self.tasks[0], "table_no": "A&B<1>"}], {}, date(2026, 7, 18))
+        urgent, nonurgent, exempt = split_views(views)
+        subject, html, text = render_email(
+            province_name="安徽省",
+            today=date(2026, 7, 18),
+            kind="urgent",
+            urgent=urgent,
+            nonurgent=nonurgent,
+            exempt=exempt,
+        )
+        self.assertIn("A&amp;B&lt;1&gt;", html)
+        self.assertNotIn("&amp;amp;", html)
+
+    def test_recipient_failure_detection(self):
+        from agri_reminder.reminder import _is_recipient_failure
+        self.assertTrue(_is_recipient_failure(RuntimeError("Brevo 返回 400: Invalid email address")))
+        self.assertFalse(_is_recipient_failure(RuntimeError("Brevo 返回 400: sender is invalid")))
+        self.assertFalse(_is_recipient_failure(RuntimeError("Brevo 返回 401: unauthorized")))
+        self.assertFalse(_is_recipient_failure(RuntimeError("Brevo 网络错误：timeout")))
 
 
 class InheritanceTests(unittest.TestCase):

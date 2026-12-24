@@ -101,9 +101,14 @@ def sort_candidates(candidates: list[dict]) -> list[dict]:
             if v.get("days_left") is not None
         ]
         min_days = min(urgent_days) if urgent_days else 9999
+        last_sent = candidate["subscriber"].get("last_sent_at") or ""
+        # 同一紧急程度/截止天数下，优先发给最久没有成功收到邮件的人（从未发送者最优先），
+        # 避免每日 280 封上限时固定偏向低 ID 订阅者、导致高 ID 长期饥饿。
         return (
             0 if urgent else 1,
             min_days,
+            0 if not last_sent else 1,
+            last_sent,
             int(candidate["subscriber"].get("id") or 0),
         )
 
