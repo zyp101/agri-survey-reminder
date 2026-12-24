@@ -31,6 +31,8 @@
   .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
   .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .task-lib-actions { flex-wrap: nowrap; }
+  .task-lib-actions select { width: auto; }
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
   .tabs button { background: #e5e7eb; color: #374151; }
   .tabs button.active { background: #4f46e5; color: #fff; }
@@ -150,7 +152,7 @@
       <div class="card">
         <div class="split">
           <h2>任务库维护</h2>
-          <div class="actions">
+          <div class="actions task-lib-actions">
             <select id="taskProvince" style="min-width:180px" title="选择任务库所属省份"></select>
             <select id="taskType" style="min-width:150px" title="选择任务库所属业务"></select>
           </div>

@@ -13,6 +13,20 @@
       "code": "NC",
       "active": true,
       "sort_order": 2
+    },
+    {
+      "id": 3,
+      "name": "劳动力调查",
+      "code": "LDL",
+      "active": true,
+      "sort_order": 3
+    },
+    {
+      "id": 4,
+      "name": "房地产价格调查",
+      "code": "FDC",
+      "active": true,
+      "sort_order": 4
     }
   ],
   "provinces": [
@@ -1300,5 +1314,5 @@
     }
   ],
   "task_inheritance": [],
-  "generated_at": "2026-12-24T03:37:44.566183+00:00"
+  "generated_at": "2026-12-24T06:11:38.814499+00:00"
 }
