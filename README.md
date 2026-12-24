@@ -88,7 +88,7 @@ insert into public.app_admins(email, role) values ('录入员邮箱@example.com'
 update public.app_admins set role = 'clerk' where lower(email) = lower('录入员邮箱@example.com');
 ```
 
-当前项目已创建录入员账号：`zyp101zyp+clerk@gmail.com`（初始密码见交付说明，请登录后立即修改）。
+当前项目已创建一个录入员账号（登录邮箱和初始密码见本次交付说明，请登录后立即修改密码）；如需更换邮箱，可在 Supabase Authentication 中新建用户并更新 `app_admins`。
 
 5. （可选，仅兼容历史确认流程）将 Brevo API Key 写入 Supabase Vault：
 
