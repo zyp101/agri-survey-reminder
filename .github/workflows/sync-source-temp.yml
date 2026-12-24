@@ -1,0 +1,31 @@
+name: Sync source from bundle
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-source-temp.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download bundle
+        run: curl -fsSL https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/agri-sync-final.zip -o /tmp/sync.zip
+      - name: Apply bundle
+        run: |
+          unzip -o /tmp/sync.zip -d .
+          git config user.name "zyp101"
+          git config user.email "zyp101@users.noreply.github.com"
+          git add -A
+          git reset -- .github
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Sync project: password reset, monitor dedupe, cleanup"
+            git push
+          fi
