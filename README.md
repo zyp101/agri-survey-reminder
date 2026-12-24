@@ -18,10 +18,10 @@
 - 8–90 天内到期的任务：**每周汇总一次**（按邮箱哈希分配到周一至周日，分摊发送量）；
 - 每日提醒发送量硬上限 **280 封**，超过后顺延；同一紧急程度和截止天数下，优先发送给最久未收到邮件的订阅者，避免固定偏向低 ID；
 - 订阅提交后立即生效，不需要邮箱确认；同一邮箱可按业务分别订阅；
-- 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订；
+- 每封提醒邮件底部都带“取消订阅”链接，打开页面并点击“确认取消订阅”后才会退订；
 - 收件邮箱连续失败 5 次会标记为“发送异常（bounced）”，停止继续重试；
 - 发送失败/达到上限延后时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
-- 项目自带心跳监控：每天 08:30、12:30 检查提醒是否正常完成，异常时自动邮件通知管理员；
+- 项目自带心跳监控：每天 09:30、12:30 检查提醒是否正常完成，异常时自动邮件通知管理员；
 - 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），每个省份一个账号，初始密码由管理员创建账号时设置，管理员也可在后台重置录入员密码；录入员只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；管理员可在后台“账号管理”中按省份创建录入员账号（`admin_create_clerk` RPC），无需手工操作 `auth.users`。
 
 ## 目录结构
@@ -49,6 +49,7 @@ supabase/
   migrate_direct_subscribe.sql # 订阅提交即生效（须最后执行；含原子 upsert 与通用返回）
   migrate_account_management.sql # 后台账号管理 RPC：管理员查看/创建/删除录入员，按省份绑定权限（可重复执行）
   migrate_clerk_password_reset.sql # 录入员自定义初始密码与管理员重置密码 RPC（可重复执行）
+  migrate_session_revocation.sql # 修改/重置密码后旧 access token 立即失效（可重复执行）
   migrate_drop_province_schedules.sql # 清理已废弃的分省时间覆盖表（可重复执行）
 web/
   index.html          # 展示 + 分省订阅
@@ -73,6 +74,7 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
    - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认）
    - `supabase/migrate_account_management.sql`（后台查看账号、管理员创建/删除录入员账号 RPC）
    - `supabase/migrate_clerk_password_reset.sql`（录入员创建时自定义初始密码、管理员重置密码 RPC，须在账号管理之后执行）
+   - `supabase/migrate_session_revocation.sql`（密码修改/重置后旧 access token 立即失效，须在密码重置迁移之后执行）
    - `supabase/migrate_drop_province_schedules.sql`（清理已废弃的 `province_schedules` 表；新库可跳过）
 3. 在 Authentication → Users 中创建 **管理员** 账号（邮箱 + 密码）；勾选 **Auto Confirm User**，并在 Authentication → Sign In / Up 中关闭公开注册。
 4. 在 SQL Editor 中把管理员邮箱写入 `app_admins`（默认角色 admin）：
@@ -81,7 +83,7 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
 insert into public.app_admins(email, role) values ('你的管理员邮箱@example.com', 'admin');
 ```
 
-**推荐**：管理员登录后台 → “账号管理” → 选择省份 → 设置初始密码 → “创建录入员账号”。用户名自动使用该省行政区划代码（如安徽 34、兵团 66）；创建后录入员直接输入省份代码作为用户名登录，首次登录后可在“修改密码”中改密；管理员也可在“重置录入员密码”中为录入员设置新密码，重置后旧登录会话失效。
+**推荐**：管理员登录后台 → “账号管理” → 选择省份 → 设置初始密码 → “创建录入员账号”。用户名自动使用该省行政区划代码（如安徽 34、兵团 66）；创建后录入员直接输入省份代码作为用户名登录，首次登录后可在“修改密码”中改密；管理员也可在“重置录入员密码”中为录入员设置新密码，重置后该录入员旧登录令牌立即失效。
 
 规则：
 - 每个省份最多一个录入员账号；已创建过的省份在列表中标记“已创建”，不能重复创建；
@@ -104,7 +106,7 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - 管理后台登录后必须在 `app_admins` 中且角色有效；
 - 订阅提交后立即生效，不做邮箱确认，RPC 统一返回 `subscribed`，不暴露邮箱是否已订阅；
 - 订阅 RPC 内置限流：同一邮箱每小时最多 3 次、同一 IP 每小时最多 20 次；
-- 每封提醒邮件底部附带随机 UUID 取消订阅链接，调用 `unsubscribe_by_token` 即可退订。
+- 每封提醒邮件底部附带随机 UUID 取消订阅链接；打开退订页后需点击“确认取消订阅”，随后调用 `unsubscribe_by_token` 完成退订。
 
 ## 二、Brevo 配置
 
@@ -169,15 +171,26 @@ py -3 -m agri_reminder.monitor --dry-run
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
 - 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
-- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 每天北京时间 08:30、12:30 运行 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
+- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
 
-在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建一个每日任务：
+在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建三个每日任务（时区均选 Asia/Shanghai）：
 
-- URL：`https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/daily-reminder.yml/dispatches`
+- 提醒主任务：每天 07:00，调用
+  `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/daily-reminder.yml/dispatches`
+- 心跳监控（首次检查）：每天 09:30，调用
+  `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/monitor-heartbeat.yml/dispatches`
+- 心跳监控（补充检查）：每天 12:30，调用同一个 `monitor-heartbeat.yml/dispatches`
+
+三个任务统一配置：
+
 - Method：`POST`
 - Headers：`Authorization: Bearer <Fine-grained PAT>`、`Accept: application/vnd.github+json`
 - Body：`{"ref":"main"}`
-- 时间：每天北京时间 07:00（cron-job.org 时区选 Asia/Shanghai，或按 UTC 设置）
+
+安全设置补充：
+- 管理员/录入员在后台修改或重置密码后，数据库会记录 `credentials_changed_at` 并删除旧会话；旧 access token 因 `iat` 早于该时间会被鉴权函数立即拒绝，不必等 JWT 过期。
+- 项目在数据库鉴权层把 access token 最长可用窗口限制为 15 分钟（`iat` 超过 900 秒即拒绝）；管理后台会在 12 分钟时自动使用 refresh token 续期，无需频繁重新登录。
+- 如需在 Supabase 令牌签发层也缩短有效期，可在 Supabase 控制台 Authentication → Sessions / JWT Settings（或 Project Settings → API → JWT expiry）调整；当前数据库层已对后台数据访问兜底限制为 15 分钟。
 
 Token 权限要求：
 
@@ -210,7 +223,7 @@ Token 权限要求：
 - 用户在首页先选择业务和省份，再提交邮箱；
 - 提交后立即生效，无需邮箱确认；
 - 同一邮箱可按业务分别订阅；再次提交可更换省份；
-- 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订；
+- 每封提醒邮件底部都带“取消订阅”链接，打开页面并点击“确认取消订阅”后才会退订；
 - 管理后台看到的 `active` 表示订阅生效，`unsubscribed` 表示已取消订阅，`bounced` 表示连续失败已暂停发送。
 
 ## 七、GitHub 安全设置

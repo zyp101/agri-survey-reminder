@@ -280,7 +280,7 @@
           <div class="actions"><button id="resetClerkBtn" type="submit">重置录入员密码</button></div>
           <div id="resetClerkMsg" class="msg"></div>
         </form>
-        <div class="hint">重置成功后该录入员此前的登录会话会失效，需使用新密码重新登录。管理员账号密码请在“修改密码”中修改。</div>
+        <div class="hint">重置成功后该录入员此前的登录令牌会立即失效，需使用新密码重新登录。管理员账号密码请在“修改密码”中修改。</div>
       </div>
     </section>
 
@@ -308,6 +308,7 @@
   const anonKey = CFG.supabaseAnonKey || '';
   const state = {
     token: sessionStorage.getItem('agri_admin_token') || '',
+    refreshToken: sessionStorage.getItem('agri_admin_refresh_token') || '',
     email: sessionStorage.getItem('agri_admin_email') || '',
     role: '',
     username: '',
@@ -360,7 +361,64 @@
     switchTab(state.activeTab || (isAdmin ? 'provinces' : 'tasks'));
   }
 
+  function clearAuth() {
+    sessionStorage.removeItem('agri_admin_token');
+    sessionStorage.removeItem('agri_admin_refresh_token');
+    sessionStorage.removeItem('agri_admin_email');
+    state.token = '';
+    state.refreshToken = '';
+    state.email = '';
+    state.role = '';
+    setLoggedIn(false);
+  }
+
+  function tokenIssuedAt(token) {
+    try {
+      const part = String(token || '').split('.')[1] || '';
+      const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - b64.length % 4) % 4);
+      const payload = JSON.parse(atob(padded));
+      return Number(payload.iat) || 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  async function refreshSession() {
+    if (!state.refreshToken || !base || !anonKey) return false;
+    try {
+      const resp = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: state.refreshToken })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.access_token) return false;
+      state.token = data.access_token;
+      if (data.refresh_token) state.refreshToken = data.refresh_token;
+      sessionStorage.setItem('agri_admin_token', state.token);
+      sessionStorage.setItem('agri_admin_refresh_token', state.refreshToken);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function ensureFreshToken() {
+    if (!state.token) return;
+    const issued = tokenIssuedAt(state.token);
+    // 数据库侧限制 access token 最长有效 15 分钟，这里提前在 12 分钟自动续期
+    if (issued && Date.now() / 1000 - issued >= 720) {
+      const ok = await refreshSession();
+      if (!ok) {
+        clearAuth();
+        throw new Error('登录已过期，请重新登录。');
+      }
+    }
+  }
+
   async function fetchMyScope() {
+    await ensureFreshToken();
     const resp = await fetch(`${base}/rest/v1/rpc/get_my_scope`, {
       method: 'POST',
       headers: authHeaders(state.token),
@@ -407,6 +465,7 @@
   }
 
   async function api(path, options = {}) {
+    await ensureFreshToken();
     const headers = Object.assign({
       apikey: anonKey,
       Authorization: `Bearer ${state.token || anonKey}`,
@@ -417,9 +476,7 @@
     let data = null;
     if (text) { try { data = JSON.parse(text); } catch (e) { data = text; } }
     if (resp.status === 401) {
-      sessionStorage.removeItem('agri_admin_token');
-      state.token = '';
-      setLoggedIn(false);
+      clearAuth();
       throw new Error('登录已过期，请重新登录。');
     }
     if (!resp.ok) {
@@ -443,16 +500,16 @@
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error_description || data.msg || data.error || '登录失败');
     state.token = data.access_token;
+    state.refreshToken = data.refresh_token || '';
     state.email = (data.user && data.user.email) || email;
     const scope = await fetchMyScope();
     if (!scope) {
-      sessionStorage.removeItem('agri_admin_token');
-      sessionStorage.removeItem('agri_admin_email');
-      state.token = ''; state.email = ''; state.role = '';
+      clearAuth();
       throw new Error('该账号尚未分配后台权限，请联系管理员在“账号管理”中配置角色。');
     }
     applyScope(scope);
     sessionStorage.setItem('agri_admin_token', state.token);
+    sessionStorage.setItem('agri_admin_refresh_token', state.refreshToken);
     sessionStorage.setItem('agri_admin_email', state.email);
     setLoggedIn(true);
     applyRoleUI();
@@ -462,19 +519,20 @@
 
   async function validateSession() {
     if (!state.token) return false;
-    const resp = await fetch(`${base}/auth/v1/user`, { headers: authHeaders(state.token) });
+    const refreshed = await ensureFreshToken().then(() => true).catch(() => false);
+    if (!refreshed) return false;
+    let resp = await fetch(`${base}/auth/v1/user`, { headers: authHeaders(state.token) });
     if (!resp.ok) {
-      sessionStorage.removeItem('agri_admin_token');
-      state.token = '';
-      return false;
+      const ok = await refreshSession();
+      if (!ok) { clearAuth(); return false; }
+      resp = await fetch(`${base}/auth/v1/user`, { headers: authHeaders(state.token) });
+      if (!resp.ok) { clearAuth(); return false; }
     }
     const user = await resp.json();
     state.email = user.email || state.email;
     const scope = await fetchMyScope().catch(() => null);
     if (!scope) {
-      sessionStorage.removeItem('agri_admin_token');
-      sessionStorage.removeItem('agri_admin_email');
-      state.token = ''; state.email = ''; state.role = '';
+      clearAuth();
       return false;
     }
     applyScope(scope);
@@ -1540,6 +1598,16 @@
       });
       const updateData = await updateResp.json().catch(() => ({}));
       if (!updateResp.ok) throw new Error(updateData.msg || updateData.message || updateData.error_description || '修改密码失败');
+      // 立即吊销旧 access token 与登录会话
+      const markResp = await fetch(`${base}/rest/v1/rpc/staff_mark_credentials_changed`, {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: '{}'
+      });
+      const markData = await markResp.json().catch(() => ({}));
+      if (!markResp.ok) throw new Error('密码已修改，但注销旧登录会话失败：' + (markData.message || markData.msg || markResp.status));
+      // 等待跨秒，确保新 JWT 的 iat 不早于吊销时间
+      await new Promise(resolve => setTimeout(resolve, 1100));
       const reloginResp = await fetch(`${base}/auth/v1/token?grant_type=password`, {
         method: 'POST',
         headers: { apikey: anonKey, 'Content-Type': 'application/json' },
@@ -1548,10 +1616,15 @@
       if (reloginResp.ok) {
         const reloginData = await reloginResp.json();
         state.token = reloginData.access_token;
+        state.refreshToken = reloginData.refresh_token || '';
         sessionStorage.setItem('agri_admin_token', state.token);
+        sessionStorage.setItem('agri_admin_refresh_token', state.refreshToken);
+      } else {
+        clearAuth();
+        throw new Error('密码已修改，请重新登录。');
       }
       $('passwordForm').reset();
-      msg('passwordMsg', '密码已修改，下次登录请使用新密码。', true);
+      msg('passwordMsg', '密码已修改，旧登录会话已失效，下次登录请使用新密码。', true);
     } catch (err) {
       msg('passwordMsg', err.message || '修改密码失败', false);
     } finally {
@@ -1597,12 +1670,19 @@
         msg('loginMsg', err.message || '登录失败', false);
       } finally { $('loginBtn').disabled = false; }
     });
-    $('logoutBtn').addEventListener('click', () => {
-      sessionStorage.removeItem('agri_admin_token');
-      sessionStorage.removeItem('agri_admin_email');
-      state.token = ''; state.email = ''; state.role = '';
+    $('logoutBtn').addEventListener('click', async () => {
+      const oldToken = state.token;
+      if (oldToken && base) {
+        try {
+          await fetch(`${base}/auth/v1/logout`, {
+            method: 'POST',
+            headers: authHeaders(oldToken),
+            body: '{}'
+          });
+        } catch (e) {}
+      }
       state.activeTab = 'provinces';
-      setLoggedIn(false);
+      clearAuth();
       msg('loginMsg', '已退出登录。', true);
     });
     $('typeForm').addEventListener('submit', saveType);

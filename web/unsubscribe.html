@@ -12,13 +12,17 @@
   p { color: #4b5563; line-height: 1.7; font-size: 14px; }
   .ok { color: #166534; }
   .err { color: #b91c1c; }
+  button { margin-top: 16px; border: 0; border-radius: 9px; background: #dc2626; color: #fff; padding: 10px 22px; font-size: 14px; cursor: pointer; }
+  button:disabled { opacity: .65; cursor: default; }
+  .hidden { display: none; }
   a { display: inline-block; margin-top: 16px; color: #4f46e5; text-decoration: none; font-size: 14px; }
 </style>
 </head>
 <body>
 <div class="card">
   <h1>取消订阅统计调查任务提醒</h1>
-  <p id="status">正在处理取消订阅请求……</p>
+  <p id="status">正在读取取消订阅信息……</p>
+  <button id="confirmBtn" class="hidden" type="button">确认取消订阅</button>
   <a href="index.html">返回任务展示页</a>
 </div>
 <script src="config.js"></script>
@@ -28,20 +32,18 @@
   const base = (CFG.supabaseUrl || '').replace(/\/$/, '');
   const anonKey = CFG.supabaseAnonKey || '';
   const status = document.getElementById('status');
+  const confirmBtn = document.getElementById('confirmBtn');
   const params = new URLSearchParams(location.search);
   const token = params.get('token');
 
-  async function run() {
-    if (!token) {
-      status.textContent = '缺少取消订阅令牌，请使用邮件底部的完整取消订阅链接。';
-      status.className = 'err';
-      return;
-    }
-    if (!base || !anonKey) {
-      status.textContent = '取消订阅服务尚未配置，请稍后重试。';
-      status.className = 'err';
-      return;
-    }
+  function setStatus(text, cls) {
+    status.textContent = text;
+    status.className = cls || '';
+  }
+
+  async function unsubscribe() {
+    confirmBtn.disabled = true;
+    setStatus('正在处理取消订阅请求……');
     try {
       const resp = await fetch(`${base}/rest/v1/rpc/unsubscribe_by_token`, {
         method: 'POST',
@@ -54,19 +56,33 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
+      confirmBtn.classList.add('hidden');
       if (data && data.ok) {
-        status.textContent = '已成功取消订阅。后续不会再收到该邮箱的任务提醒。';
-        status.className = 'ok';
+        setStatus('已成功取消订阅。后续不会再收到该邮箱的任务提醒。', 'ok');
       } else {
-        status.textContent = '链接无效或已经取消订阅。';
-        status.className = 'err';
+        setStatus('链接无效或已经取消订阅。', 'err');
       }
     } catch (err) {
-      status.textContent = '取消订阅失败：' + (err.message || String(err));
-      status.className = 'err';
+      confirmBtn.disabled = false;
+      setStatus('取消订阅失败：' + (err.message || String(err)), 'err');
     }
   }
-  run();
+
+  function init() {
+    if (!token) {
+      setStatus('缺少取消订阅令牌，请使用邮件底部的完整取消订阅链接。', 'err');
+      return;
+    }
+    if (!base || !anonKey) {
+      setStatus('取消订阅服务尚未配置，请稍后重试。', 'err');
+      return;
+    }
+    setStatus('请点击下方按钮确认取消订阅，避免误操作。');
+    confirmBtn.classList.remove('hidden');
+    confirmBtn.addEventListener('click', unsubscribe);
+  }
+
+  init();
 })();
 </script>
 </body>
