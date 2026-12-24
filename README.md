@@ -190,7 +190,7 @@ py -3 -m agri_reminder.monitor --dry-run
 安全设置补充：
 - 管理员/录入员在后台修改或重置密码后，数据库会记录 `credentials_changed_at` 并删除旧会话；旧 access token 因 `iat` 早于该时间会被鉴权函数立即拒绝，不必等 JWT 过期。
 - 项目在数据库鉴权层把 access token 最长可用窗口限制为 15 分钟（`iat` 超过 900 秒即拒绝）；管理后台会在 12 分钟时自动使用 refresh token 续期，无需频繁重新登录。
-- 如需在 Supabase 令牌签发层也缩短有效期，可在 Supabase 控制台 Authentication → Sessions / JWT Settings（或 Project Settings → API → JWT expiry）调整；当前数据库层已对后台数据访问兜底限制为 15 分钟。
+- Supabase 控制台 Authentication → Sessions → Access Token expiry time 已设为 900 秒，签发层与数据库层一致；新登录或续期得到的 token 有效期为 15 分钟。
 
 Token 权限要求：
 
