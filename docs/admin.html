@@ -377,8 +377,8 @@
       const part = String(token || '').split('.')[1] || '';
       const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
       const padded = b64 + '='.repeat((4 - b64.length % 4) % 4);
-      const payload = JSON.parse(atob(padded));
-      return Number(payload.iat) || 0;
+      const match = atob(padded).match(/"iat"\s*:\s*(\d+)/);
+      return match ? Number(match[1]) : 0;
     } catch (e) {
       return 0;
     }
