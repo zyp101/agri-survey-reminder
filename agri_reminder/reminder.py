@@ -36,11 +36,6 @@ def _load_data(sb: SupabaseClient, today: date):
         "province_id,survey_type_id,source_province_id,source_survey_type_id",
         params={"order": "province_id.asc,survey_type_id.asc"},
     )
-    schedules = sb.select(
-        "province_schedules",
-        "province_id,task_id,city_md,province_md,exempt_override,note",
-        params={"order": "province_id.asc,task_id.asc"},
-    )
     subscribers = sb.select(
         "subscribers",
         "id,email,province_id,survey_type_id,status,unsubscribe_token,digest_weekday,confirmed_at",
@@ -51,7 +46,7 @@ def _load_data(sb: SupabaseClient, today: date):
         "subscriber_id,status",
         params={"send_date": f"eq.{today.isoformat()}"},
     )
-    return provinces, survey_types, tasks, inheritance, schedules, subscribers, logs
+    return provinces, survey_types, tasks, inheritance, subscribers, logs
 
 
 def _resolve_tasks(
@@ -96,7 +91,7 @@ def run(
         max_daily = 280
     max_daily = max(1, min(max_daily, 300))
 
-    provinces, survey_types, tasks, inheritance, schedules, subscribers, logs = _load_data(sb, today)
+    provinces, survey_types, tasks, inheritance, subscribers, logs = _load_data(sb, today)
     province_by_id = {int(p["id"]): p for p in provinces}
     survey_by_id = {int(t["id"]): t for t in survey_types}
     tasks_by_pair: dict[tuple[int, int], list[dict]] = {}
@@ -113,9 +108,6 @@ def run(
         for row in inheritance
     }
     schedules_by_province: dict[int, dict[int, dict]] = {}
-    for row in schedules:
-        pid = int(row["province_id"])
-        schedules_by_province.setdefault(pid, {})[int(row["task_id"])] = row
 
     sent_today = {
         int(log["subscriber_id"])

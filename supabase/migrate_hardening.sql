@@ -1,5 +1,6 @@
 -- 农业调查任务提醒 - 安全加固迁移（可重复执行）
--- 1. 订阅改为双重确认：pending -> active，减少任意邮箱被恶意订阅
+-- 注意：其中的“双重确认”逻辑已由 migrate_direct_subscribe.sql 覆盖为“提交即生效”；
+-- 本文件保留限流表与历史确认函数，执行顺序应放在 migrate_direct_subscribe.sql 之前。
 -- 2. 增加订阅频率限制：同一邮箱每小时最多 3 次，同一 IP 每小时最多 20 次
 -- 3. 通过 Supabase Vault 读取 Brevo API Key，用 pg_net 发送确认邮件
 

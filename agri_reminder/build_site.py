@@ -40,17 +40,11 @@ def fetch_data() -> dict:
             "province_id,survey_type_id,source_province_id,source_survey_type_id",
             params={"order": "province_id.asc,survey_type_id.asc"},
         )
-        schedules = sb.select(
-            "province_schedules",
-            "province_id,task_id,city_md,province_md,exempt_override,note",
-            params={"order": "province_id.asc,task_id.asc"},
-        )
         return {
             "survey_types": survey_types,
             "provinces": provinces,
             "tasks": tasks,
             "task_inheritance": inheritance,
-            "province_schedules": schedules,
             "generated_at": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -90,7 +84,7 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    for name in ("index.html", "admin.html", "unsubscribe.html", "confirm.html"):
+    for name in ("index.html", "admin.html", "unsubscribe.html"):
         src = WEB_DIR / name
         if not src.exists():
             raise RuntimeError(f"缺少页面模板：{src}")

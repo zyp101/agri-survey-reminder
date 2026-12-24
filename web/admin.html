@@ -86,7 +86,6 @@
       <button type="button" data-tab="provinces" class="active">省份管理</button>
       <button type="button" data-tab="tasks">任务库</button>
       <button type="button" data-tab="inheritance">任务继承</button>
-      <button type="button" data-tab="schedules">分省时间</button>
       <button type="button" data-tab="subscribers">订阅者</button>
       <button type="button" data-tab="logs">发送记录</button>
       <button type="button" data-tab="account">修改密码</button>
@@ -229,27 +228,6 @@
       </div>
     </section>
 
-    <section id="tab-schedules" class="tab-panel hidden">
-      <div class="card">
-        <div class="split">
-          <h2>分省时间维护</h2>
-          <div class="actions">
-            <select id="scheduleProvince" style="min-width:180px"></select>
-            <select id="scheduleTask" style="min-width:260px" title="选择任务"></select>
-            <button type="button" class="secondary" id="fillDefaultsBtn">载入默认值</button>
-            <button type="button" id="saveSchedulesBtn">保存本任务覆盖</button>
-            <button type="button" class="danger" id="clearSchedulesBtn">清除本任务覆盖</button>
-          </div>
-        </div>
-        <div class="hint">先选择省份，再选择具体任务，只维护该省该任务的时间覆盖。留空表示沿用任务库默认时间；“免报覆盖”选“继承”表示沿用任务库。修改后保存即可，页面和邮件按该省该任务的时间生效。</div>
-        <div id="scheduleMsg" class="msg"></div>
-        <div class="table-wrap" style="margin-top:10px"><table>
-          <thead><tr><th>表号</th><th>任务名称</th><th>默认市县 / 省级</th><th>市县覆盖</th><th>省级覆盖</th><th>免报覆盖</th><th>备注</th></tr></thead>
-          <tbody id="scheduleBody"></tbody>
-        </table></div>
-      </div>
-    </section>
-
     <section id="tab-subscribers" class="tab-panel hidden">
       <div class="card">
         <div class="split"><h2>订阅者</h2><div class="actions"><button type="button" class="secondary" id="refreshSubsBtn">刷新</button><span class="muted" id="subCount"></span></div></div>
@@ -295,7 +273,7 @@
   const state = {
     token: sessionStorage.getItem('agri_admin_token') || '',
     email: sessionStorage.getItem('agri_admin_email') || '',
-    surveyTypes: [], provinces: [], tasks: [], inheritance: [], schedules: [],
+    surveyTypes: [], provinces: [], tasks: [], inheritance: [],
     editingTypeId: null, editingProvinceId: null, editingTaskId: null,
     activeTab: 'provinces',
     provinceSortDir: 'asc'
@@ -379,18 +357,16 @@
   }
 
   async function loadBaseData() {
-    const [surveyTypes, provinces, tasks, inheritance, schedules] = await Promise.all([
+    const [surveyTypes, provinces, tasks, inheritance] = await Promise.all([
       api('/rest/v1/survey_types?select=*&order=sort_order.asc,id.asc'),
       api('/rest/v1/provinces?select=*&order=sort_order.asc,id.asc'),
       api('/rest/v1/tasks?select=*&order=sort_order.asc,id.asc'),
-      api('/rest/v1/task_inheritance?select=*&order=province_id.asc,survey_type_id.asc'),
-      api('/rest/v1/province_schedules?select=*&order=province_id.asc,task_id.asc')
+      api('/rest/v1/task_inheritance?select=*&order=province_id.asc,survey_type_id.asc')
     ]);
     state.surveyTypes = surveyTypes || [];
     state.provinces = provinces || [];
     state.tasks = tasks || [];
     state.inheritance = inheritance || [];
-    state.schedules = schedules || [];
     renderTypes();
     renderProvinces();
     renderTaskLibrarySelects();
@@ -398,7 +374,6 @@
     renderInheritanceFilters();
     renderInheritance();
     syncInheritFormFromTarget();
-    renderScheduleProvinceSelect();
     if (!state.surveyTypes.length && !state.tasks.length) {
       msg('typeMsg', '未读取到数据：请确认已执行 supabase/migrate_survey_types.sql 和 migrate_task_inheritance.sql，且当前登录邮箱已写入 app_admins。', false);
     }
@@ -797,26 +772,7 @@
       idMap.set(Number(t.id), pool && pool.length ? pool.shift() : Number(created[idx].id));
     });
 
-    const oldSchedules = state.schedules.filter(s => Number(s.province_id) === Number(lib.provinceId) && idMap.has(Number(s.task_id)));
-    if (oldSchedules.length) {
-      const migrated = oldSchedules.map(s => ({
-        province_id: lib.provinceId,
-        task_id: idMap.get(Number(s.task_id)),
-        city_md: s.city_md || null,
-        province_md: s.province_md || null,
-        exempt_override: s.exempt_override,
-        note: s.note || ''
-      }));
-      await api('/rest/v1/province_schedules', {
-        method: 'POST',
-        headers: { Prefer: 'return=representation' },
-        body: JSON.stringify(migrated)
-      });
-      const oldIds = oldSchedules.map(s => Number(s.task_id));
-      await api(`/rest/v1/province_schedules?province_id=eq.${lib.provinceId}&task_id=in.(${oldIds.join(',')})`, { method: 'DELETE' });
-    }
-
-    await api(`/rest/v1/task_inheritance?province_id=eq.${lib.provinceId}&survey_type_id=eq.${lib.typeId}`, { method: 'DELETE' });
+        await api(`/rest/v1/task_inheritance?province_id=eq.${lib.provinceId}&survey_type_id=eq.${lib.typeId}`, { method: 'DELETE' });
     await loadBaseData();
     return { ok: true, detached: true, idMap };
   }
@@ -859,7 +815,7 @@
       if (!r.ok) return;
       const t = state.tasks.find(x => Number(x.id) === Number(r.taskId));
       if (!t) throw new Error('未找到本省任务');
-      if (!r.detached && !window.confirm(`确定删除任务“${t.name}”吗？该操作不可恢复，该任务的分省时间覆盖也会一并删除。`)) return;
+      if (!r.detached && !window.confirm(`确定删除任务“${t.name}”吗？该操作不可恢复。`)) return;
       await api(`/rest/v1/tasks?id=eq.${r.taskId}`, { method: 'DELETE' });
       await loadBaseData();
       msg('taskMsg', r.detached ? '已将继承任务复制为本省独立任务库并删除该任务，其余任务归本省独立维护。' : '任务已删除。', true);
@@ -900,7 +856,7 @@
   window.deleteTask = async (id) => {
     const t = state.tasks.find(x => Number(x.id) === Number(id));
     if (!t) return;
-    if (!window.confirm(`确定删除任务“${t.name}”吗？该操作不可恢复，该任务的分省时间覆盖也会一并删除。`)) return;
+    if (!window.confirm(`确定删除任务“${t.name}”吗？该操作不可恢复。`)) return;
     try {
       await api(`/rest/v1/tasks?id=eq.${id}`, { method: 'DELETE' });
       await loadBaseData();
@@ -965,118 +921,6 @@
       await loadBaseData();
       msg('taskMsg', '任务已保存。', true);
     } catch (e) { msg('taskMsg', e.message, false); }
-  }
-
-  function renderScheduleProvinceSelect() {
-    const sel = $('scheduleProvince');
-    const current = sel.value;
-    sel.innerHTML = state.provinces.map(p => `<option value="${p.id}">${esc(p.name)}${p.active ? '' : '（停用）'}</option>`).join('');
-    if (current && state.provinces.some(p => String(p.id) === String(current))) sel.value = current;
-    renderScheduleTable();
-  }
-
-  function scheduleFor(provinceId, taskId) {
-    return state.schedules.find(s => Number(s.province_id) === Number(provinceId) && Number(s.task_id) === Number(taskId));
-  }
-
-  function renderScheduleTable() {
-    const pid = Number($('scheduleProvince').value);
-    const body = $('scheduleBody');
-    const taskSel = $('scheduleTask');
-    if (!pid) {
-      taskSel.innerHTML = '<option value="">请先选择省份</option>';
-      body.innerHTML = '<tr><td colspan="7" class="muted">请先选择省份和任务</td></tr>';
-      return;
-    }
-    const map = new Map();
-    state.surveyTypes.forEach(t => {
-      const eff = resolveEffectiveLibrary(pid, Number(t.id));
-      if (eff) eff.tasks.forEach(task => map.set(Number(task.id), task));
-    });
-    const allList = Array.from(map.values()).sort((a, b) => (Number(a.sort_order) || 100) - (Number(b.sort_order) || 100) || Number(a.id) - Number(b.id));
-    const prevTask = taskSel.value;
-    taskSel.innerHTML = allList.length
-      ? allList.map(t => `<option value="${Number(t.id)}">${esc((t.table_no ? t.table_no + ' ' : '') + (t.name || ''))}</option>`).join('')
-      : '<option value="">暂无任务</option>';
-    if (prevTask && allList.some(t => String(t.id) === prevTask)) taskSel.value = prevTask;
-    else if (allList.length) taskSel.value = String(allList[0].id);
-    else taskSel.value = '';
-    const list = allList.filter(t => String(t.id) === taskSel.value);
-    body.innerHTML = list.map(t => {
-      const s = scheduleFor(pid, t.id) || {};
-      const exemptVal = s.exempt_override === true ? 'true' : (s.exempt_override === false ? 'false' : '');
-      return `<tr data-task-id="${Number(t.id)}">
-        <td>${esc(t.table_no || '')}</td>
-        <td>${esc(t.name || '')}</td>
-        <td class="muted">${esc(t.default_city_md || '—')} / ${esc(t.default_province_md || '—')}</td>
-        <td><input class="sched-city" value="${esc(s.city_md || '')}" placeholder="${esc(t.default_city_md || '继承')}" style="min-width:92px"></td>
-        <td><input class="sched-province" value="${esc(s.province_md || '')}" placeholder="${esc(t.default_province_md || '继承')}" style="min-width:92px"></td>
-        <td><select class="sched-exempt" style="min-width:84px"><option value="" ${exemptVal === '' ? 'selected' : ''}>继承</option><option value="true" ${exemptVal === 'true' ? 'selected' : ''}>是</option><option value="false" ${exemptVal === 'false' ? 'selected' : ''}>否</option></select></td>
-        <td><input class="sched-note" value="${esc(s.note || '')}" placeholder="备注" style="min-width:140px"></td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="7" class="muted">该省当前继承配置下暂无适用任务</td></tr>';
-  }
-
-  async function clearSchedules() {
-    const pid = Number($('scheduleProvince').value);
-    const tid = Number($('scheduleTask').value || 0);
-    if (!pid || !tid) return msg('scheduleMsg', '请先选择省份和任务。', false);
-    const p = state.provinces.find(x => Number(x.id) === pid);
-    const t = state.tasks.find(x => Number(x.id) === tid);
-    if (!window.confirm(`确定清除“${p ? p.name : pid} · ${t ? t.name : tid}”的时间覆盖吗？清除后恢复任务库默认时间。`)) return;
-    try {
-      await api(`/rest/v1/province_schedules?province_id=eq.${pid}&task_id=eq.${tid}`, { method: 'DELETE' });
-      await loadBaseData();
-      msg('scheduleMsg', '已清除该省该任务的时间覆盖。', true);
-    } catch (e) { msg('scheduleMsg', e.message, false); }
-  }
-
-  function fillDefaults() {
-    document.querySelectorAll('#scheduleBody tr[data-task-id]').forEach(row => {
-      const tid = Number(row.dataset.taskId);
-      const t = state.tasks.find(x => Number(x.id) === tid);
-      if (!t) return;
-      const city = row.querySelector('.sched-city');
-      const province = row.querySelector('.sched-province');
-      if (!city.value) city.value = t.default_city_md || '';
-      if (!province.value) province.value = t.default_province_md || '';
-    });
-    msg('scheduleMsg', '已把默认值填入空白格，点击“保存本省覆盖”才会生效。', true);
-  }
-
-  async function saveSchedules() {
-    try {
-      const pid = Number($('scheduleProvince').value);
-      if (!pid) return;
-      const rows = [];
-      document.querySelectorAll('#scheduleBody tr[data-task-id]').forEach(row => {
-        const tid = Number(row.dataset.taskId);
-        const city = row.querySelector('.sched-city').value.trim() || null;
-        const province = row.querySelector('.sched-province').value.trim() || null;
-        const exemptRaw = row.querySelector('.sched-exempt').value;
-        const note = row.querySelector('.sched-note').value.trim();
-        if (!validMd(city) || !validMd(province)) throw new Error(`任务 ${tid} 的日期格式应为 MM-DD`);
-        const existing = scheduleFor(pid, tid);
-        const hasValue = city || province || exemptRaw !== '' || note;
-        if (!hasValue && !existing) return;
-        rows.push({
-          province_id: pid,
-          task_id: tid,
-          city_md: city,
-          province_md: province,
-          exempt_override: exemptRaw === '' ? null : exemptRaw === 'true',
-          note
-        });
-      });
-      if (!rows.length) return msg('scheduleMsg', '没有需要保存的覆盖项。', true);
-      await api('/rest/v1/province_schedules?on_conflict=province_id,task_id', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-        body: JSON.stringify(rows)
-      });
-      await loadBaseData();
-      msg('scheduleMsg', `已保存 ${rows.length} 条分省分任务覆盖。`, true);
-    } catch (e) { msg('scheduleMsg', e.message, false); }
   }
 
   function provinceName(id) {
@@ -1363,7 +1207,6 @@
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + tab));
     if (tab === 'subscribers') loadSubscribers();
     if (tab === 'logs') loadLogs();
-    if (tab === 'schedules') renderScheduleTable();
     if (tab === 'inheritance') renderInheritance();
   }
 
@@ -1407,11 +1250,6 @@
     $('cancelInheritRowBtn').addEventListener('click', cancelInherit);
     $('inheritFilterProvince').addEventListener('change', renderInheritance);
     $('inheritFilterType').addEventListener('change', renderInheritance);
-    $('scheduleProvince').addEventListener('change', renderScheduleTable);
-    $('scheduleTask').addEventListener('change', renderScheduleTable);
-    $('fillDefaultsBtn').addEventListener('click', fillDefaults);
-    $('saveSchedulesBtn').addEventListener('click', saveSchedules);
-    $('clearSchedulesBtn').addEventListener('click', clearSchedules);
     $('refreshSubsBtn').addEventListener('click', loadSubscribers);
     $('refreshLogsBtn').addEventListener('click', loadLogs);
     $('openPasswordBtn').addEventListener('click', () => switchTab('account'));

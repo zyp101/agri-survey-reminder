@@ -121,14 +121,15 @@ def render_email(
     parts.append("</div>")
     if unsubscribe_url:
         parts.append(
-            '<p style="font-size:12px;color:#6b7280;text-align:center;margin:14px 0 0">'
-            f'<a href="{escape(unsubscribe_url)}" style="color:#6b7280">退订每日/每周提醒</a>'
-            "　·　此邮件由统计调查任务提醒系统自动发送"
+            '<p style="font-size:12px;color:#6b7280;text-align:center;margin:18px 0 0;line-height:1.9">'
+            "此邮件由统计调查任务提醒系统自动发送。<br>"
+            f'<a href="{escape(unsubscribe_url)}" style="color:#4f46e5;text-decoration:underline;font-weight:600">取消订阅</a>'
+            "　·　点击即可随时取消，无需登录"
             "</p>"
         )
     else:
         parts.append(
-            '<p style="font-size:12px;color:#6b7280;text-align:center;margin:14px 0 0">'
+            '<p style="font-size:12px;color:#6b7280;text-align:center;margin:18px 0 0">'
             "此邮件由统计调查任务提醒系统自动发送</p>"
         )
     parts.append("</div>")
@@ -160,5 +161,5 @@ def render_email(
             task = view["task"]
             text_lines.append(f"- {task.get('table_no') or ''} {task.get('name') or ''}")
     if unsubscribe_url:
-        text_lines.extend(["", f"退订：{unsubscribe_url}"])
+        text_lines.extend(["", f"取消订阅：{unsubscribe_url}"])
     return subject, html, "\n".join(text_lines)

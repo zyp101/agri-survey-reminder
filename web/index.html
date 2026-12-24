@@ -152,7 +152,7 @@
     </form>
     <div id="subscribeMsg" class="msg"></div>
     <div class="hint">
-      提交后需在 24 小时内点击邮件中的确认链接才会生效。订阅后：7 天内截止的紧急任务每日提醒；8–90 天内任务每周汇总一次。请只填写本人邮箱，退订请使用邮件底部链接。
+      提交后立即生效，无需邮箱确认；每次提醒邮件底部都附带取消订阅链接，可随时取消。订阅后：7 天内截止的紧急任务每日提醒；8–90 天内任务每周汇总一次。请只填写本人邮箱。
     </div>
   </div>
 
@@ -170,7 +170,7 @@
 (function () {
   const CFG = window.APP_CONFIG || {};
   const state = {
-    data: { survey_types: [], provinces: [], tasks: [], task_inheritance: [], province_schedules: [] },
+    data: { survey_types: [], provinces: [], tasks: [], task_inheritance: [] },
     selectedSurveyType: null,
     selectedProvince: null,
     activeMonth: 'all'
@@ -269,8 +269,7 @@
         }
       }
     }
-    const schedules = (data.province_schedules || []).map(s => ({ ...s, province_id: Number(s.province_id), task_id: Number(s.task_id) }));
-    return { survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance, province_schedules: schedules };
+    return { survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance };
   }
 
   async function loadFallback() {
@@ -288,14 +287,13 @@
       if (!r.ok) throw new Error(`Supabase ${r.status}`);
       return r.json();
     };
-    const [surveyTypes, provinces, tasks, inheritance, schedules] = await Promise.all([
+    const [surveyTypes, provinces, tasks, inheritance] = await Promise.all([
       query('survey_types?select=id,name,code,active,sort_order&active=eq.true&order=sort_order.asc,id.asc'),
       query('provinces?select=*&active=eq.true&order=sort_order.asc,id.asc'),
       query('tasks?select=*&active=eq.true&order=sort_order.asc,id.asc'),
-      query('task_inheritance?select=*&order=province_id.asc,survey_type_id.asc'),
-      query('province_schedules?select=*&order=province_id.asc,task_id.asc')
+      query('task_inheritance?select=*&order=province_id.asc,survey_type_id.asc')
     ]);
-    return normalize({ survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance, province_schedules: schedules });
+    return normalize({ survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance });
   }
 
   function populateSelects() {
@@ -346,24 +344,19 @@
   }
 
   function buildViews(provinceId, surveyTypeId) {
-    const scheduleMap = new Map();
-    state.data.province_schedules.forEach(s => {
-      if (Number(s.province_id) === Number(provinceId)) scheduleMap.set(Number(s.task_id), s);
-    });
     const today = todayUTC();
     const todayMonth = today.getUTCMonth() + 1;
     const todayDay = today.getUTCDate();
     const out = [];
     const typeTasks = resolveLibrary(provinceId, surveyTypeId).tasks;
     for (const task of typeTasks) {
-      const schedule = scheduleMap.get(Number(task.id)) || {};
-      const cityMd = schedule.city_md || task.default_city_md || null;
-      const provinceMd = schedule.province_md || task.default_province_md || null;
-      const exempt = schedule.exempt_override != null ? Boolean(schedule.exempt_override) : Boolean(task.exempt);
+      const cityMd = task.default_city_md || null;
+      const provinceMd = task.default_province_md || null;
+      const exempt = Boolean(task.exempt);
       const base = {
-        task, schedule, cityMd, provinceMd, exempt,
+        task, cityMd, provinceMd, exempt,
         table_no: task.table_no || '', name: task.name || '', content: task.content || '',
-        period: task.period || '', unit: task.unit || '', note: schedule.note || '',
+        period: task.period || '', unit: task.unit || '', note: '',
         deadline: null, days_left: null, month: 0, passed_this_year: false,
         kind: 'unknown', dateMd: null
       };
@@ -637,9 +630,9 @@
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
       if (data.status === 'already_active') {
-        setSubscribeMsg(`该邮箱已订阅${surveyType ? surveyType.name : '当前业务'}的当前省份，无需重复提交。如需更换省份，请选择其他省份后提交确认。`, true);
+        setSubscribeMsg(`该邮箱已订阅${surveyType ? surveyType.name : '当前业务'}的当前省份，无需重复提交。如需更换省份，请选择其他省份后重新提交。`, true);
       } else {
-        setSubscribeMsg('确认邮件已发送，请到邮箱点击确认链接后生效（24 小时内有效）；未收到请检查垃圾邮件。', true);
+        setSubscribeMsg('订阅成功，提醒将发送至该邮箱。如需取消，点击每封提醒邮件底部的“取消订阅”链接即可。', true);
       }
       $('subEmail').value = '';
     } catch (err) {

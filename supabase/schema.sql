@@ -1,8 +1,8 @@
 -- 农业调查任务提醒 - Supabase PostgreSQL 数据库结构
--- 在 Supabase SQL Editor 中依次执行本文件、seed_anhui.sql、migrate_hardening.sql、migrate_survey_types.sql、migrate_task_inheritance.sql、migrate_inheritance_same_business.sql
+-- 在 Supabase SQL Editor 中依次执行本文件、seed_anhui.sql、migrate_hardening.sql、migrate_survey_types.sql、migrate_task_inheritance.sql、migrate_inheritance_same_business.sql、migrate_direct_subscribe.sql
 -- 说明：所有日期只存 MM-DD，按年循环计算；不依赖 Excel。
 -- 安全加固（双重确认订阅、限流、确认邮件）见 migrate_hardening.sql，会覆盖本文件中的订阅 RPC。
--- 调查业务（农业调查/农村调查）、全部省份兵团见 migrate_survey_types.sql；单主任务库与任务继承见 migrate_task_inheritance.sql；同业务跨省继承约束见 migrate_inheritance_same_business.sql。
+-- 调查业务（农业调查/农村调查）、全部省份兵团见 migrate_survey_types.sql；单主任务库与任务继承见 migrate_task_inheritance.sql；同业务跨省继承约束见 migrate_inheritance_same_business.sql；订阅提交即生效见 migrate_direct_subscribe.sql。
 
 create extension if not exists pgcrypto;
 

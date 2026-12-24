@@ -107,6 +107,8 @@ class TaskLogicTests(unittest.TestCase):
         )
         self.assertIn("安徽省", subject)
         self.assertIn("unsubscribe.html?token=abc", html)
+        self.assertIn("取消订阅", html)
+        self.assertIn("取消订阅：https://zyp101.github.io/unsubscribe.html?token=abc", text)
         self.assertIn("早稻产量预计", html)
 
 

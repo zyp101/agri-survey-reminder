@@ -2,7 +2,7 @@
 
 公网展示与邮件提醒系统，完全使用免费额度：
 
-- **GitHub Pages**：任务展示页、管理员后台、订阅确认页、退订页；
+- **GitHub Pages**：任务展示页、管理员后台、退订页；
 - **Supabase**：PostgreSQL 数据库、管理员登录、RLS 权限、Vault 与 pg_net；
 - **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；
 - **Brevo**：免费额度 300 封/天，程序默认将任务提醒限制在 280 封/天以内。
@@ -13,12 +13,12 @@
 - 任务库可按“省份 + 业务”切换维护；某个组合有启用中的自有任务时优先使用本库，否则按“同业务跨省继承”查找来源任务库；
 - “任务继承”只允许某省 A 业务继承另一个省的 A 业务（不能继承自己），例如江苏省农业调查继承安徽省农业调查；系统支持多级继承并自动防循环；
 - 在任务库选择已被继承的省份和业务时，可直接看到继承来的任务；首次在本省编辑、启用/停用或删除时，系统会把继承任务复制为本省独立任务库并解除该条继承关系（不影响来源省），之后可像自有任务一样维护；
-- 分省时间按“省份 + 任务”维护，只覆盖所选省份所选任务的时间；
+- 不维护分省时间覆盖，展示和提醒统一使用任务库中的默认时间；
 - 7 天内到期的任务：**每日提醒**；
 - 8–90 天内到期的任务：**每周汇总一次**（按邮箱哈希分配到周一至周日，分摊发送量）；
 - 每日提醒发送量硬上限 **280 封**，超过后顺延；
-- 新订阅和更换省份采用 **邮箱双重确认**，确认后才发送提醒；
-- 同一邮箱可按业务分别订阅；退订通过邮件底部链接完成。
+- 订阅提交后立即生效，不需要邮箱确认；同一邮箱可按业务分别订阅；
+- 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订。
 
 ## 目录结构
 
@@ -36,16 +36,16 @@ agri_reminder/
 supabase/
   schema.sql             # 表、RLS、基础 RPC
   seed_anhui.sql           # 安徽 66 条任务初始数据
-  migrate_hardening.sql    # 双重确认、限流、确认邮件函数（可重复执行）
+  migrate_hardening.sql    # 限流、历史确认函数（可重复执行）
   migrate_survey_types.sql    # 调查业务、全部省份与兵团迁移（可重复执行）
   migrate_task_inheritance.sql # 单主任务库与任务继承迁移（可重复执行）
   migrate_inheritance_same_business.sql # 任务继承统一为同业务跨省继承（可重复执行）
+  migrate_direct_subscribe.sql # 订阅改为提交即生效（可重复执行，须最后执行）
 web/
   index.html          # 展示 + 分省订阅
   admin.html          # 管理后台
-  confirm.html        # 订阅确认页
-  unsubscribe.html    # 退订页
-docs/                 # 构建产物（首页/后台/确认/退订 + config.js + data.json + data.js）
+  unsubscribe.html    # 取消订阅页
+docs/                 # 构建产物（首页/后台/退订 + config.js + data.json + data.js）
 data/seed_anhui.json  # 无 Supabase 配置时的本地预览兜底
 tests/test_core.py    # 日期、提醒分类、渲染测试
 ```
@@ -60,6 +60,7 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
    - `supabase/migrate_survey_types.sql`（业务类型、32 个省级行政区及兵团）
    - `supabase/migrate_task_inheritance.sql`（主任务库与任务继承表）
    - `supabase/migrate_inheritance_same_business.sql`（清理跨业务继承，统一为同业务跨省继承，并添加数据库约束）
+   - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认）
 3. 在 Authentication → Users 中创建管理员账号（邮箱 + 密码）；勾选 **Auto Confirm User**，并在 Authentication → Sign In / Up 中关闭公开注册。
 4. 在 SQL Editor 中把管理员邮箱写入 `app_admins`：
 
@@ -67,13 +68,13 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
 insert into public.app_admins(email) values ('你的管理员邮箱@example.com');
 ```
 
-5. 将 Brevo API Key 写入 Supabase Vault（用于发送订阅确认邮件）：
+5. （可选，仅兼容历史确认流程）将 Brevo API Key 写入 Supabase Vault：
 
 ```sql
-select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', 'Brevo confirmation email');
+select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', '历史确认邮件兼容');
 ```
 
-如已存在同名 secret，用 `vault.update_secret(id, new_secret, name, description)` 更新。
+当前订阅为提交即生效，不再发送确认邮件，也不依赖 Vault 中的 `brevo_api_key`。如已存在同名 secret，可用 `vault.update_secret(id, new_secret, name, description)` 更新。
 6. 在 Project Settings → API 中记录：
    - `Project URL` → `SUPABASE_URL`
    - `anon public` key → `SUPABASE_ANON_KEY`
@@ -81,18 +82,18 @@ select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', 'Brevo confi
 
 安全说明：
 
-- 匿名访问只能读取启用的省份/任务/分省时间；
+- 匿名访问只能读取启用的省份和任务；
 - 订阅者邮箱只有管理员可读，公开页面无法查询；
 - 管理后台登录后也必须在 `app_admins` 中才能写入；
-- 订阅采用 `pending → active` 双重确认，确认链接 24 小时有效；
+- 订阅提交后立即生效，不做邮箱确认；
 - 订阅 RPC 内置限流：同一邮箱每小时最多 3 次、同一 IP 每小时最多 20 次；
-- 退订通过随机 UUID token 调用 `unsubscribe_by_token`。
+- 每封提醒邮件底部附带随机 UUID 取消订阅链接，调用 `unsubscribe_by_token` 即可退订。
 
 ## 二、Brevo 配置
 
 1. 注册 Brevo 免费账号并验证发件邮箱（`BREVO_SENDER_EMAIL`）；
 2. 创建 API Key（`BREVO_API_KEY`），同时写入 GitHub Actions Secrets 和 Supabase Vault（`brevo_api_key`）；
-3. 免费额度为 300 封/天：提醒邮件程序上限 280 封/天，订阅确认邮件也会占用额度，请预留余量；如需更高余量，可把 `MAX_DAILY_EMAILS` 调低到 250–270。
+3. 免费额度为 300 封/天：提醒邮件程序上限 280 封/天，请预留少量余量；如需更高余量，可把 `MAX_DAILY_EMAILS` 调低到 250–270。
 
 ## 三、环境变量
 
@@ -174,7 +175,6 @@ Token 权限要求：
 - **省份管理**：维护全部省份及新疆生产建设兵团，启用/停用/删除；列表“序号”显示行政区划代码前两位（如安徽省 34、新疆生产建设兵团 66），点击“序号”表头可切换升序/降序；
 - **任务库**：先选择省份和业务；有自有任务时显示并可编辑；无自有任务但配置了继承时，直接显示继承来的任务，可直接在本省编辑、启用/停用或删除（首次操作会复制为本省独立任务库并解除继承关系，不影响来源省）；
 - **任务继承**：目标省份 + 目标业务只能继承另一个省份的同一业务（来源业务固定同目标业务），不能继承自己；下方列表显示已有继承关系，可筛选、编辑或删除；
-- **分省时间**：先选择省份，再选择具体任务，只维护该省该任务的时间覆盖；留空即继承默认，支持“清除本任务覆盖”；
 - **订阅者**：查看订阅状态（含业务列），支持删除订阅记录；
 - **发送记录**：查看最近发送日志（含业务列）；
 - **修改密码**：登录后点击顶部“修改密码”。
@@ -182,9 +182,10 @@ Token 权限要求：
 订阅流程：
 
 - 用户在首页先选择业务和省份，再提交邮箱；
-- 系统发送确认邮件，点击邮件中的确认链接后订阅才生效；
-- 更换省份同样需要再次确认；同一邮箱可分别订阅不同业务；
-- 管理后台看到的 `pending` 表示待确认，`active` 表示已生效。
+- 提交后立即生效，无需邮箱确认；
+- 同一邮箱可按业务分别订阅；再次提交可更换省份；
+- 每封提醒邮件底部都带“取消订阅”链接，点击即可随时退订；
+- 管理后台看到的 `active` 表示订阅生效，`unsubscribed` 表示已取消订阅。
 
 ## 七、GitHub 安全设置
 
