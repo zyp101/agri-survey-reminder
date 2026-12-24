@@ -17,7 +17,9 @@ jobs:
       - name: Apply source bundle
         run: |
           set -e
-          curl -fsSL "https://zyp101.github.io/_migration/agri_update_20261224.zip" -o /tmp/agri_update.zip
+          echo "Downloading bundle..."
+          curl -fsSL "https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/agri_update_20261224.zip" -o /tmp/agri_update.zip
+          ls -l /tmp/agri_update.zip
           unzip -o /tmp/agri_update.zip -d .
           git rm -f .github/workflows/sync-source.yml || true
           git config user.name "github-actions[bot]"
@@ -26,6 +28,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "no changes"
           else
+            git diff --cached --stat
             git commit -m "新增调查业务与农村调查模板，省份扩展至全部省份及兵团"
             git push origin HEAD:main
           fi
