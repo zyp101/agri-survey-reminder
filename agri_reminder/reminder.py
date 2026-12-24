@@ -28,8 +28,13 @@ def _load_data(sb: SupabaseClient, today: date):
     )
     tasks = sb.select(
         "tasks",
-        "id,survey_type_id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
+        "id,province_id,survey_type_id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
         params={"active": "eq.true", "order": "sort_order.asc,id.asc"},
+    )
+    inheritance = sb.select(
+        "task_inheritance",
+        "province_id,survey_type_id,source_province_id,source_survey_type_id",
+        params={"order": "province_id.asc,survey_type_id.asc"},
     )
     schedules = sb.select(
         "province_schedules",
@@ -46,7 +51,28 @@ def _load_data(sb: SupabaseClient, today: date):
         "subscriber_id,status",
         params={"send_date": f"eq.{today.isoformat()}"},
     )
-    return provinces, survey_types, tasks, schedules, subscribers, logs
+    return provinces, survey_types, tasks, inheritance, schedules, subscribers, logs
+
+
+def _resolve_tasks(
+    province_id: int,
+    survey_type_id: int,
+    tasks_by_pair: dict[tuple[int, int], list[dict]],
+    inheritance_by_pair: dict[tuple[int, int], tuple[int, int]],
+) -> list[dict]:
+    """解析某省某业务的任务库：优先自有任务，否则沿继承链查找任务库。"""
+    current = (province_id, survey_type_id)
+    seen: set[tuple[int, int]] = set()
+    while current not in seen:
+        seen.add(current)
+        own = tasks_by_pair.get(current)
+        if own:
+            return own
+        nxt = inheritance_by_pair.get(current)
+        if not nxt:
+            return []
+        current = nxt
+    return []
 
 
 def run(
@@ -70,14 +96,22 @@ def run(
         max_daily = 280
     max_daily = max(1, min(max_daily, 300))
 
-    provinces, survey_types, tasks, schedules, subscribers, logs = _load_data(sb, today)
+    provinces, survey_types, tasks, inheritance, schedules, subscribers, logs = _load_data(sb, today)
     province_by_id = {int(p["id"]): p for p in provinces}
     survey_by_id = {int(t["id"]): t for t in survey_types}
-    tasks_by_survey: dict[int, list[dict]] = {}
+    tasks_by_pair: dict[tuple[int, int], list[dict]] = {}
     for task in tasks:
+        pid = int(task.get("province_id") or 0)
         tid = int(task.get("survey_type_id") or 0)
-        if tid in survey_by_id:
-            tasks_by_survey.setdefault(tid, []).append(task)
+        if pid and tid:
+            tasks_by_pair.setdefault((pid, tid), []).append(task)
+    inheritance_by_pair = {
+        (int(row["province_id"]), int(row["survey_type_id"])): (
+            int(row["source_province_id"]),
+            int(row["source_survey_type_id"]),
+        )
+        for row in inheritance
+    }
     schedules_by_province: dict[int, dict[int, dict]] = {}
     for row in schedules:
         pid = int(row["province_id"])
@@ -103,8 +137,11 @@ def run(
             continue
         cache_key = (pid, type_id)
         if cache_key not in views_cache:
+            resolved_tasks = _resolve_tasks(pid, type_id, tasks_by_pair, inheritance_by_pair)
+            if not resolved_tasks:
+                continue
             views_cache[cache_key] = build_task_views(
-                tasks_by_survey.get(type_id, []),
+                resolved_tasks,
                 schedules_by_province.get(pid, {}),
                 today,
                 deadline_mode=deadline_mode,

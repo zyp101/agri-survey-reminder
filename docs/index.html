@@ -170,7 +170,7 @@
 (function () {
   const CFG = window.APP_CONFIG || {};
   const state = {
-    data: { survey_types: [], provinces: [], tasks: [], province_schedules: [] },
+    data: { survey_types: [], provinces: [], tasks: [], task_inheritance: [], province_schedules: [] },
     selectedSurveyType: null,
     selectedProvince: null,
     activeMonth: 'all'
@@ -238,15 +238,39 @@
       .filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
     if (!surveyTypes.length) surveyTypes = [{ id: 1, name: '农业调查', code: 'NY', active: true, sort_order: 1 }];
     const typeIds = new Set(surveyTypes.map(t => t.id));
-    const defaultTypeId = surveyTypes[0].id;
+    const defaultTypeId = (surveyTypes.find(t => t.code === 'NY') || surveyTypes[0]).id;
     const provinces = (data.provinces || []).map(p => ({ ...p, id: Number(p.id), active: p.active !== false, sort_order: Number(p.sort_order || 100) }))
       .filter(p => p.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const masterProvince = provinces.find(p => p.code === 'AH') || provinces[0] || null;
+    const defaultProvinceId = masterProvince ? masterProvince.id : 1;
     const tasks = (data.tasks || []).map(t => {
       const typeId = Number(t.survey_type_id || defaultTypeId);
-      return { ...t, id: Number(t.id), survey_type_id: typeIds.has(typeId) ? typeId : defaultTypeId, sort_order: Number(t.sort_order || 100), active: t.active !== false };
+      return {
+        ...t,
+        id: Number(t.id),
+        province_id: Number(t.province_id || defaultProvinceId),
+        survey_type_id: typeIds.has(typeId) ? typeId : defaultTypeId,
+        sort_order: Number(t.sort_order || 100),
+        active: t.active !== false
+      };
     }).filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const provinceIds = new Set(provinces.map(p => p.id));
+    let inheritance = (data.task_inheritance || []).map(x => ({
+      province_id: Number(x.province_id),
+      survey_type_id: Number(x.survey_type_id),
+      source_province_id: Number(x.source_province_id),
+      source_survey_type_id: Number(x.source_survey_type_id)
+    })).filter(x => provinceIds.has(x.province_id) && typeIds.has(x.survey_type_id) && provinceIds.has(x.source_province_id) && typeIds.has(x.source_survey_type_id));
+    if (!inheritance.length && masterProvince) {
+      for (const p of provinces) {
+        for (const t of surveyTypes) {
+          if (p.id === masterProvince.id && t.id === defaultTypeId) continue;
+          inheritance.push({ province_id: p.id, survey_type_id: t.id, source_province_id: masterProvince.id, source_survey_type_id: defaultTypeId });
+        }
+      }
+    }
     const schedules = (data.province_schedules || []).map(s => ({ ...s, province_id: Number(s.province_id), task_id: Number(s.task_id) }));
-    return { survey_types: surveyTypes, provinces, tasks, province_schedules: schedules };
+    return { survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance, province_schedules: schedules };
   }
 
   async function loadFallback() {
@@ -264,13 +288,14 @@
       if (!r.ok) throw new Error(`Supabase ${r.status}`);
       return r.json();
     };
-    const [surveyTypes, provinces, tasks, schedules] = await Promise.all([
+    const [surveyTypes, provinces, tasks, inheritance, schedules] = await Promise.all([
       query('survey_types?select=id,name,code,active,sort_order&active=eq.true&order=sort_order.asc,id.asc'),
       query('provinces?select=*&active=eq.true&order=sort_order.asc,id.asc'),
       query('tasks?select=*&active=eq.true&order=sort_order.asc,id.asc'),
+      query('task_inheritance?select=*&order=province_id.asc,survey_type_id.asc'),
       query('province_schedules?select=*&order=province_id.asc,task_id.asc')
     ]);
-    return normalize({ survey_types: surveyTypes, provinces, tasks, province_schedules: schedules });
+    return normalize({ survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance, province_schedules: schedules });
   }
 
   function populateSelects() {
@@ -297,6 +322,29 @@
     }
   }
 
+  function resolveLibrary(provinceId, surveyTypeId) {
+    const own = state.data.tasks.filter(t => Number(t.province_id) === Number(provinceId) && Number(t.survey_type_id) === Number(surveyTypeId));
+    if (own.length) {
+      return { tasks: own, inherited: false, sourceProvinceId: Number(provinceId), sourceTypeId: Number(surveyTypeId) };
+    }
+    const inheritanceMap = new Map(state.data.task_inheritance.map(x => [`${x.province_id}:${x.survey_type_id}`, x]));
+    let currentProvince = Number(provinceId);
+    let currentType = Number(surveyTypeId);
+    const seen = new Set();
+    while (!seen.has(`${currentProvince}:${currentType}`)) {
+      seen.add(`${currentProvince}:${currentType}`);
+      const link = inheritanceMap.get(`${currentProvince}:${currentType}`);
+      if (!link) break;
+      currentProvince = Number(link.source_province_id);
+      currentType = Number(link.source_survey_type_id);
+      const sourceTasks = state.data.tasks.filter(t => Number(t.province_id) === currentProvince && Number(t.survey_type_id) === currentType);
+      if (sourceTasks.length) {
+        return { tasks: sourceTasks, inherited: true, sourceProvinceId: currentProvince, sourceTypeId: currentType };
+      }
+    }
+    return { tasks: [], inherited: false, sourceProvinceId: null, sourceTypeId: null };
+  }
+
   function buildViews(provinceId, surveyTypeId) {
     const scheduleMap = new Map();
     state.data.province_schedules.forEach(s => {
@@ -306,7 +354,7 @@
     const todayMonth = today.getUTCMonth() + 1;
     const todayDay = today.getUTCDate();
     const out = [];
-    const typeTasks = state.data.tasks.filter(t => Number(t.survey_type_id) === Number(surveyTypeId));
+    const typeTasks = resolveLibrary(provinceId, surveyTypeId).tasks;
     for (const task of typeTasks) {
       const schedule = scheduleMap.get(Number(task.id)) || {};
       const cityMd = schedule.city_md || task.default_city_md || null;
@@ -469,6 +517,15 @@
       $('monthNav').innerHTML = '';
       return;
     }
+    const library = resolveLibrary(province.id, surveyType.id);
+    if (!library.tasks.length) {
+      status.textContent = '该省份和业务尚未配置继承任务，请在管理后台“任务继承”中设置。';
+      status.classList.remove('hidden');
+      content.innerHTML = '';
+      summary.innerHTML = '';
+      $('monthNav').innerHTML = '';
+      return;
+    }
     const views = buildViews(province.id, surveyType.id);
     const dated = views.filter(v => v.month >= 1);
     const special = views.filter(v => v.month === 0);
@@ -479,9 +536,14 @@
     const within30 = dated.filter(v => v.days_left != null && v.days_left > 7 && v.days_left <= 30);
     const currentMonthCount = monthCounts[now.m] || 0;
 
+    const srcProvince = library.inherited ? state.data.provinces.find(p => p.id === library.sourceProvinceId) : null;
+    const srcType = library.inherited ? state.data.survey_types.find(t => t.id === library.sourceTypeId) : null;
+    const sourcePill = (library.inherited && srcProvince && srcType)
+      ? `<span class="pill gray">任务来源：${esc(srcProvince.name)} · ${esc(srcType.name)}</span>` : '';
     status.classList.add('hidden');
     summary.innerHTML = `
       <span class="pill">${esc(surveyType.name)} · ${esc(province.name)}</span>
+      ${sourcePill}
       <span class="pill">全年任务 ${dated.length} 项</span>
       <span class="pill">本月（${now.m}月） ${currentMonthCount} 项</span>
       <span class="pill red">7 天内紧急 ${urgent.length} 项</span>

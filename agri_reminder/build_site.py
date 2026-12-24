@@ -32,8 +32,13 @@ def fetch_data() -> dict:
         )
         tasks = sb.select(
             "tasks",
-            "id,survey_type_id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
+            "id,province_id,survey_type_id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
             params={"order": "sort_order.asc,id.asc"},
+        )
+        inheritance = sb.select(
+            "task_inheritance",
+            "province_id,survey_type_id,source_province_id,source_survey_type_id",
+            params={"order": "province_id.asc,survey_type_id.asc"},
         )
         schedules = sb.select(
             "province_schedules",
@@ -44,6 +49,7 @@ def fetch_data() -> dict:
             "survey_types": survey_types,
             "provinces": provinces,
             "tasks": tasks,
+            "task_inheritance": inheritance,
             "province_schedules": schedules,
             "generated_at": datetime.now(timezone.utc).isoformat(),
         }

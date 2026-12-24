@@ -116,33 +116,7 @@ insert into public.provinces (name, code, active, sort_order) values
 on conflict (name) do nothing;
 
 -- ============================================================
--- 4. 以农业调查为模板复制一份农村调查任务（仅当农村调查尚无任务时）
--- ============================================================
-do $$
-declare
-  v_ny bigint;
-  v_nc bigint;
-begin
-  select id into v_ny from public.survey_types where code = 'NY';
-  select id into v_nc from public.survey_types where code = 'NC';
-  if v_ny is not null and v_nc is not null
-     and not exists (select 1 from public.tasks where survey_type_id = v_nc) then
-    insert into public.tasks (
-      survey_type_id, table_no, name, content, period, table_type, unit,
-      exempt, default_city_md, default_province_md, sort_order, active
-    )
-    select
-      v_nc, table_no, name, content, period, table_type, unit,
-      exempt, default_city_md, default_province_md, sort_order, active
-    from public.tasks
-    where survey_type_id = v_ny
-    order by sort_order, id;
-  end if;
-end;
-$$;
-
--- ============================================================
--- 5. 确认邮件与订阅 RPC 增加业务类型
+-- 4. 订阅确认邮件与订阅 RPC 增加业务类型
 -- ============================================================
 drop function if exists public.send_subscribe_confirmation(text, text, uuid);
 

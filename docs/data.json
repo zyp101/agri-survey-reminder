@@ -244,22 +244,8 @@
   "tasks": [
     {
       "id": 1,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M202表",
-      "name": "主要农产品中间消耗基层表",
-      "content": "畜牧业、茶叶年报",
-      "period": "年报",
-      "table_type": "基层定报表式",
-      "unit": "全部县调查队",
-      "exempt": false,
-      "default_city_md": "01-10",
-      "default_province_md": "01-20",
-      "sort_order": 1,
-      "active": true
-    },
-    {
-      "id": 67,
-      "survey_type_id": 2,
       "table_no": "M202表",
       "name": "主要农产品中间消耗基层表",
       "content": "畜牧业、茶叶年报",
@@ -274,22 +260,8 @@
     },
     {
       "id": 2,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M403表",
-      "name": "主要农产品中间消耗",
-      "content": "畜牧业、茶叶年报",
-      "period": "年报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "01-25",
-      "sort_order": 2,
-      "active": true
-    },
-    {
-      "id": 68,
-      "survey_type_id": 2,
       "table_no": "M403表",
       "name": "主要农产品中间消耗",
       "content": "畜牧业、茶叶年报",
@@ -304,22 +276,8 @@
     },
     {
       "id": 3,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "全省10个集贸市场价格数据",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "01-26",
-      "default_province_md": "01-26",
-      "sort_order": 3,
-      "active": true
-    },
-    {
-      "id": 69,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "全省10个集贸市场价格数据",
@@ -334,22 +292,8 @@
     },
     {
       "id": 4,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A202表",
-      "name": "农作物遥感测量和对地调查样方自然地块调查表",
-      "content": "秋冬播面积",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "01-25",
-      "default_province_md": "02-10",
-      "sort_order": 4,
-      "active": true
-    },
-    {
-      "id": 70,
-      "survey_type_id": 2,
       "table_no": "A202表",
       "name": "农作物遥感测量和对地调查样方自然地块调查表",
       "content": "秋冬播面积",
@@ -364,22 +308,8 @@
     },
     {
       "id": 5,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "02-26",
-      "default_province_md": "02-26",
-      "sort_order": 5,
-      "active": true
-    },
-    {
-      "id": 71,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -394,22 +324,8 @@
     },
     {
       "id": 6,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A401表",
-      "name": "农户种植意向调查表",
-      "content": "全年种植意向",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "02-28",
-      "default_province_md": "03-10",
-      "sort_order": 6,
-      "active": true
-    },
-    {
-      "id": 72,
-      "survey_type_id": 2,
       "table_no": "A401表",
       "name": "农户种植意向调查表",
       "content": "全年种植意向",
@@ -424,22 +340,8 @@
     },
     {
       "id": 7,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M201表",
-      "name": "农产品生产者价格基层表",
-      "content": "一季度农产品价格数据",
-      "period": "季报",
-      "table_type": "基层定报表式",
-      "unit": "有关市县调查队",
-      "exempt": false,
-      "default_city_md": "03-20",
-      "default_province_md": "03-25",
-      "sort_order": 7,
-      "active": true
-    },
-    {
-      "id": 73,
-      "survey_type_id": 2,
       "table_no": "M201表",
       "name": "农产品生产者价格基层表",
       "content": "一季度农产品价格数据",
@@ -454,22 +356,8 @@
     },
     {
       "id": 8,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M402表",
-      "name": "农产品生产者价格指数",
-      "content": "",
-      "period": "季报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "03-25",
-      "sort_order": 8,
-      "active": true
-    },
-    {
-      "id": 74,
-      "survey_type_id": 2,
       "table_no": "M402表",
       "name": "农产品生产者价格指数",
       "content": "",
@@ -484,22 +372,8 @@
     },
     {
       "id": 9,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "3月中旬冬小麦长势测量结果及相关报告",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "03-25",
-      "sort_order": 9,
-      "active": true
-    },
-    {
-      "id": 75,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "3月中旬冬小麦长势测量结果及相关报告",
@@ -514,22 +388,8 @@
     },
     {
       "id": 10,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "03-26",
-      "default_province_md": "03-26",
-      "sort_order": 10,
-      "active": true
-    },
-    {
-      "id": 76,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -544,22 +404,8 @@
     },
     {
       "id": 11,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "4月中旬冬小麦长势测量结果及相关报告",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "04-25",
-      "sort_order": 11,
-      "active": true
-    },
-    {
-      "id": 77,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "4月中旬冬小麦长势测量结果及相关报告",
@@ -574,22 +420,8 @@
     },
     {
       "id": 12,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "04-26",
-      "default_province_md": "04-26",
-      "sort_order": 12,
-      "active": true
-    },
-    {
-      "id": 78,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -604,22 +436,8 @@
     },
     {
       "id": 13,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A202表",
-      "name": "农作物遥感测量和对地调查样方自然地块调查表",
-      "content": "早稻播种面积",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "04-30",
-      "default_province_md": "05-15",
-      "sort_order": 13,
-      "active": true
-    },
-    {
-      "id": 79,
-      "survey_type_id": 2,
       "table_no": "A202表",
       "name": "农作物遥感测量和对地调查样方自然地块调查表",
       "content": "早稻播种面积",
@@ -634,22 +452,8 @@
     },
     {
       "id": 14,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A204表",
-      "name": "农作物预计产量卡片",
-      "content": "夏收粮食预计产量",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "05-15",
-      "default_province_md": "05-25",
-      "sort_order": 14,
-      "active": true
-    },
-    {
-      "id": 80,
-      "survey_type_id": 2,
       "table_no": "A204表",
       "name": "农作物预计产量卡片",
       "content": "夏收粮食预计产量",
@@ -664,22 +468,8 @@
     },
     {
       "id": 15,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "05-26",
-      "default_province_md": "05-26",
-      "sort_order": 15,
-      "active": true
-    },
-    {
-      "id": 81,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -694,22 +484,8 @@
     },
     {
       "id": 16,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "冬小麦空间分布测量结果",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "05-30",
-      "sort_order": 16,
-      "active": true
-    },
-    {
-      "id": 82,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "冬小麦空间分布测量结果",
@@ -724,22 +500,8 @@
     },
     {
       "id": 17,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A205表",
-      "name": "农产量抽样调查放样实测作物卡片",
-      "content": "夏收粮食实际产量",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "06-10",
-      "default_province_md": "06-20",
-      "sort_order": 17,
-      "active": true
-    },
-    {
-      "id": 83,
-      "survey_type_id": 2,
       "table_no": "A205表",
       "name": "农产量抽样调查放样实测作物卡片",
       "content": "夏收粮食实际产量",
@@ -754,22 +516,8 @@
     },
     {
       "id": 18,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A207表",
-      "name": "农作物非放样实测卡片",
-      "content": "夏收粮食实际产量",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "06-10",
-      "default_province_md": "06-20",
-      "sort_order": 18,
-      "active": true
-    },
-    {
-      "id": 84,
-      "survey_type_id": 2,
       "table_no": "A207表",
       "name": "农作物非放样实测卡片",
       "content": "夏收粮食实际产量",
@@ -784,22 +532,8 @@
     },
     {
       "id": 19,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A402表",
-      "name": "粮食作物生产情况季节报表",
-      "content": "夏收粮食实际产量",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "06-10",
-      "default_province_md": "06-20",
-      "sort_order": 19,
-      "active": true
-    },
-    {
-      "id": 85,
-      "survey_type_id": 2,
       "table_no": "A402表",
       "name": "粮食作物生产情况季节报表",
       "content": "夏收粮食实际产量",
@@ -814,22 +548,8 @@
     },
     {
       "id": 20,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M201表",
-      "name": "农产品生产者价格基层表",
-      "content": "二季度农产品价格数据",
-      "period": "季报",
-      "table_type": "基层定报表式",
-      "unit": "有关市县调查队",
-      "exempt": false,
-      "default_city_md": "06-20",
-      "default_province_md": "06-25",
-      "sort_order": 20,
-      "active": true
-    },
-    {
-      "id": 86,
-      "survey_type_id": 2,
       "table_no": "M201表",
       "name": "农产品生产者价格基层表",
       "content": "二季度农产品价格数据",
@@ -844,22 +564,8 @@
     },
     {
       "id": 21,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M402表",
-      "name": "农产品生产者价格指数",
-      "content": "",
-      "period": "季报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "06-25",
-      "sort_order": 21,
-      "active": true
-    },
-    {
-      "id": 87,
-      "survey_type_id": 2,
       "table_no": "M402表",
       "name": "农产品生产者价格指数",
       "content": "",
@@ -874,22 +580,8 @@
     },
     {
       "id": 22,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "06-26",
-      "default_province_md": "06-26",
-      "sort_order": 22,
-      "active": true
-    },
-    {
-      "id": 88,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -904,22 +596,8 @@
     },
     {
       "id": 23,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M202表",
-      "name": "主要农产品中间消耗基层表",
-      "content": "夏粮、夏油",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部县调查队",
-      "exempt": false,
-      "default_city_md": "07-02",
-      "default_province_md": "07-10",
-      "sort_order": 23,
-      "active": true
-    },
-    {
-      "id": 89,
-      "survey_type_id": 2,
       "table_no": "M202表",
       "name": "主要农产品中间消耗基层表",
       "content": "夏粮、夏油",
@@ -934,22 +612,8 @@
     },
     {
       "id": 24,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M202表",
-      "name": "主要农产品中间消耗基层表",
-      "content": "畜牧业半年报",
-      "period": "半年报",
-      "table_type": "基层定报表式",
-      "unit": "全部县调查队",
-      "exempt": false,
-      "default_city_md": "07-05",
-      "default_province_md": "07-10",
-      "sort_order": 24,
-      "active": true
-    },
-    {
-      "id": 90,
-      "survey_type_id": 2,
       "table_no": "M202表",
       "name": "主要农产品中间消耗基层表",
       "content": "畜牧业半年报",
@@ -964,22 +628,8 @@
     },
     {
       "id": 25,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M101表",
-      "name": "样本单位基本情况表",
-      "content": "夏粮、夏油、畜牧业",
-      "period": "年报",
-      "table_type": "基层年报表式",
-      "unit": "全部县调查队",
-      "exempt": false,
-      "default_city_md": "07-02",
-      "default_province_md": "07-15",
-      "sort_order": 25,
-      "active": true
-    },
-    {
-      "id": 91,
-      "survey_type_id": 2,
       "table_no": "M101表",
       "name": "样本单位基本情况表",
       "content": "夏粮、夏油、畜牧业",
@@ -994,22 +644,8 @@
     },
     {
       "id": 26,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M403表",
-      "name": "主要农产品中间消耗",
-      "content": "夏粮、夏油",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": "07-02",
-      "default_province_md": "07-15",
-      "sort_order": 26,
-      "active": true
-    },
-    {
-      "id": 92,
-      "survey_type_id": 2,
       "table_no": "M403表",
       "name": "主要农产品中间消耗",
       "content": "夏粮、夏油",
@@ -1024,22 +660,8 @@
     },
     {
       "id": 27,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M403表",
-      "name": "主要农产品中间消耗",
-      "content": "畜牧业半年报",
-      "period": "半年报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": "07-05",
-      "default_province_md": "07-10",
-      "sort_order": 27,
-      "active": true
-    },
-    {
-      "id": 93,
-      "survey_type_id": 2,
       "table_no": "M403表",
       "name": "主要农产品中间消耗",
       "content": "畜牧业半年报",
@@ -1054,22 +676,8 @@
     },
     {
       "id": 28,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A204表",
-      "name": "农作物预计产量卡片",
-      "content": "早稻预计产量",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "07-10",
-      "default_province_md": "07-20",
-      "sort_order": 28,
-      "active": true
-    },
-    {
-      "id": 94,
-      "survey_type_id": 2,
       "table_no": "A204表",
       "name": "农作物预计产量卡片",
       "content": "早稻预计产量",
@@ -1084,22 +692,8 @@
     },
     {
       "id": 29,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "7月中旬中稻和一季晚稻长势测量结果及相关报告",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "07-25",
-      "sort_order": 29,
-      "active": true
-    },
-    {
-      "id": 95,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "7月中旬中稻和一季晚稻长势测量结果及相关报告",
@@ -1114,22 +708,8 @@
     },
     {
       "id": 30,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "7月中旬玉米长势测量结果及相关报告",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "07-25",
-      "sort_order": 30,
-      "active": true
-    },
-    {
-      "id": 96,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "7月中旬玉米长势测量结果及相关报告",
@@ -1144,22 +724,8 @@
     },
     {
       "id": 31,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "07-26",
-      "default_province_md": "07-26",
-      "sort_order": 31,
-      "active": true
-    },
-    {
-      "id": 97,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -1174,22 +740,8 @@
     },
     {
       "id": 32,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A205表",
-      "name": "农产量抽样调查放样实测作物卡片",
-      "content": "早稻实际产量",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "07-31",
-      "default_province_md": "08-10",
-      "sort_order": 32,
-      "active": true
-    },
-    {
-      "id": 98,
-      "survey_type_id": 2,
       "table_no": "A205表",
       "name": "农产量抽样调查放样实测作物卡片",
       "content": "早稻实际产量",
@@ -1204,22 +756,8 @@
     },
     {
       "id": 33,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A402表",
-      "name": "粮食作物生产情况季节报表",
-      "content": "早稻实际产量",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "07-31",
-      "default_province_md": "08-10",
-      "sort_order": 33,
-      "active": true
-    },
-    {
-      "id": 99,
-      "survey_type_id": 2,
       "table_no": "A402表",
       "name": "粮食作物生产情况季节报表",
       "content": "早稻实际产量",
@@ -1234,22 +772,8 @@
     },
     {
       "id": 34,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M202表",
-      "name": "主要农产品中间消耗基层表",
-      "content": "早稻",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部县调查队",
-      "exempt": false,
-      "default_city_md": "08-10",
-      "default_province_md": "08-15",
-      "sort_order": 34,
-      "active": true
-    },
-    {
-      "id": 100,
-      "survey_type_id": 2,
       "table_no": "M202表",
       "name": "主要农产品中间消耗基层表",
       "content": "早稻",
@@ -1264,22 +788,8 @@
     },
     {
       "id": 35,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M403表",
-      "name": "主要农产品中间消耗",
-      "content": "早稻",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "08-20",
-      "sort_order": 35,
-      "active": true
-    },
-    {
-      "id": 101,
-      "survey_type_id": 2,
       "table_no": "M403表",
       "name": "主要农产品中间消耗",
       "content": "早稻",
@@ -1294,22 +804,8 @@
     },
     {
       "id": 36,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A202表",
-      "name": "农作物遥感测量和对地调查样方自然地块调查表",
-      "content": "春播、夏播面积",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "08-10",
-      "default_province_md": "08-25",
-      "sort_order": 36,
-      "active": true
-    },
-    {
-      "id": 102,
-      "survey_type_id": 2,
       "table_no": "A202表",
       "name": "农作物遥感测量和对地调查样方自然地块调查表",
       "content": "春播、夏播面积",
@@ -1324,22 +820,8 @@
     },
     {
       "id": 37,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "8月中旬中稻和一季晚稻长势测量结果及相关报告",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "08-25",
-      "sort_order": 37,
-      "active": true
-    },
-    {
-      "id": 103,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "8月中旬中稻和一季晚稻长势测量结果及相关报告",
@@ -1354,22 +836,8 @@
     },
     {
       "id": 38,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "8月中旬玉米长势测量结果及相关报告",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "08-25",
-      "sort_order": 38,
-      "active": true
-    },
-    {
-      "id": 104,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "8月中旬玉米长势测量结果及相关报告",
@@ -1384,22 +852,8 @@
     },
     {
       "id": 39,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "08-26",
-      "default_province_md": "08-26",
-      "sort_order": 39,
-      "active": true
-    },
-    {
-      "id": 105,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -1414,22 +868,8 @@
     },
     {
       "id": 40,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A204表",
-      "name": "农作物预计产量卡片",
-      "content": "秋收粮食预计产量，复合种植和再生稻相关指标",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "09-10",
-      "default_province_md": "09-20",
-      "sort_order": 40,
-      "active": true
-    },
-    {
-      "id": 106,
-      "survey_type_id": 2,
       "table_no": "A204表",
       "name": "农作物预计产量卡片",
       "content": "秋收粮食预计产量，复合种植和再生稻相关指标",
@@ -1444,22 +884,8 @@
     },
     {
       "id": 41,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M201表",
-      "name": "农产品生产者价格基层表",
-      "content": "三季度农产品价格数据",
-      "period": "季报",
-      "table_type": "基层定报表式",
-      "unit": "有关市县调查队",
-      "exempt": false,
-      "default_city_md": "09-20",
-      "default_province_md": "09-25",
-      "sort_order": 41,
-      "active": true
-    },
-    {
-      "id": 107,
-      "survey_type_id": 2,
       "table_no": "M201表",
       "name": "农产品生产者价格基层表",
       "content": "三季度农产品价格数据",
@@ -1474,22 +900,8 @@
     },
     {
       "id": 42,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M402表",
-      "name": "农产品生产者价格指数",
-      "content": "",
-      "period": "季报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "09-25",
-      "sort_order": 42,
-      "active": true
-    },
-    {
-      "id": 108,
-      "survey_type_id": 2,
       "table_no": "M402表",
       "name": "农产品生产者价格指数",
       "content": "",
@@ -1504,22 +916,8 @@
     },
     {
       "id": 43,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "中稻和一季晚稻空间分布测量结果",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "09-25",
-      "sort_order": 43,
-      "active": true
-    },
-    {
-      "id": 109,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "中稻和一季晚稻空间分布测量结果",
@@ -1534,22 +932,8 @@
     },
     {
       "id": 44,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "玉米空间分布测量结果",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "09-25",
-      "sort_order": 44,
-      "active": true
-    },
-    {
-      "id": 110,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "玉米空间分布测量结果",
@@ -1564,22 +948,8 @@
     },
     {
       "id": 45,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "09-26",
-      "default_province_md": "09-26",
-      "sort_order": 45,
-      "active": true
-    },
-    {
-      "id": 111,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -1594,22 +964,8 @@
     },
     {
       "id": 46,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A401表",
-      "name": "农户种植意向调查表",
-      "content": "秋冬播种植意向",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "09-20",
-      "default_province_md": "09-30",
-      "sort_order": 46,
-      "active": true
-    },
-    {
-      "id": 112,
-      "survey_type_id": 2,
       "table_no": "A401表",
       "name": "农户种植意向调查表",
       "content": "秋冬播种植意向",
@@ -1624,22 +980,8 @@
     },
     {
       "id": 47,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A201表",
-      "name": "农作物遥感测量和对地调查样方自然地块登记表",
-      "content": "自然地块信息",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "10-20",
-      "sort_order": 47,
-      "active": true
-    },
-    {
-      "id": 113,
-      "survey_type_id": 2,
       "table_no": "A201表",
       "name": "农作物遥感测量和对地调查样方自然地块登记表",
       "content": "自然地块信息",
@@ -1654,22 +996,8 @@
     },
     {
       "id": 48,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A413表",
-      "name": "主要农作物种植空间分布和长势测量表",
-      "content": "全面测量用数据",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "10-20",
-      "sort_order": 48,
-      "active": true
-    },
-    {
-      "id": 114,
-      "survey_type_id": 2,
       "table_no": "A413表",
       "name": "主要农作物种植空间分布和长势测量表",
       "content": "全面测量用数据",
@@ -1684,22 +1012,8 @@
     },
     {
       "id": 49,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "10-26",
-      "default_province_md": "10-26",
-      "sort_order": 49,
-      "active": true
-    },
-    {
-      "id": 115,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -1714,22 +1028,8 @@
     },
     {
       "id": 50,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A205表",
-      "name": "农产量抽样调查放样实测作物卡片",
-      "content": "秋收粮食实际产量",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "11-05",
-      "default_province_md": "11-20",
-      "sort_order": 50,
-      "active": true
-    },
-    {
-      "id": 116,
-      "survey_type_id": 2,
       "table_no": "A205表",
       "name": "农产量抽样调查放样实测作物卡片",
       "content": "秋收粮食实际产量",
@@ -1744,22 +1044,8 @@
     },
     {
       "id": 51,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A207表",
-      "name": "农作物非放样实测卡片",
-      "content": "秋收粮食实际产量",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "11-05",
-      "default_province_md": "11-20",
-      "sort_order": 51,
-      "active": true
-    },
-    {
-      "id": 117,
-      "survey_type_id": 2,
       "table_no": "A207表",
       "name": "农作物非放样实测卡片",
       "content": "秋收粮食实际产量",
@@ -1774,22 +1060,8 @@
     },
     {
       "id": 52,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A402表",
-      "name": "粮食作物生产情况季节报表",
-      "content": "秋收粮食实际产量，复合种植和再生稻相关指标",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "11-05",
-      "default_province_md": "11-20",
-      "sort_order": 52,
-      "active": true
-    },
-    {
-      "id": 118,
-      "survey_type_id": 2,
       "table_no": "A402表",
       "name": "粮食作物生产情况季节报表",
       "content": "秋收粮食实际产量，复合种植和再生稻相关指标",
@@ -1804,22 +1076,8 @@
     },
     {
       "id": 53,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M202表",
-      "name": "主要农产品中间消耗基层表",
-      "content": "棉花、秋粮",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部县调查队",
-      "exempt": false,
-      "default_city_md": "11-20",
-      "default_province_md": "11-25",
-      "sort_order": 53,
-      "active": true
-    },
-    {
-      "id": 119,
-      "survey_type_id": 2,
       "table_no": "M202表",
       "name": "主要农产品中间消耗基层表",
       "content": "棉花、秋粮",
@@ -1834,22 +1092,8 @@
     },
     {
       "id": 54,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "11-26",
-      "default_province_md": "11-26",
-      "sort_order": 54,
-      "active": true
-    },
-    {
-      "id": 120,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -1864,22 +1108,8 @@
     },
     {
       "id": 55,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M403表",
-      "name": "主要农产品中间消耗",
-      "content": "棉花、秋粮",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "11-30",
-      "sort_order": 55,
-      "active": true
-    },
-    {
-      "id": 121,
-      "survey_type_id": 2,
       "table_no": "M403表",
       "name": "主要农产品中间消耗",
       "content": "棉花、秋粮",
@@ -1894,22 +1124,8 @@
     },
     {
       "id": 56,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M201表",
-      "name": "农产品生产者价格基层表",
-      "content": "四季度农产品价格数据",
-      "period": "季报",
-      "table_type": "基层定报表式",
-      "unit": "有关市县调查队",
-      "exempt": false,
-      "default_city_md": "12-20",
-      "default_province_md": "12-25",
-      "sort_order": 56,
-      "active": true
-    },
-    {
-      "id": 122,
-      "survey_type_id": 2,
       "table_no": "M201表",
       "name": "农产品生产者价格基层表",
       "content": "四季度农产品价格数据",
@@ -1924,22 +1140,8 @@
     },
     {
       "id": 57,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M402表",
-      "name": "农产品生产者价格指数",
-      "content": "",
-      "period": "季报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "12-25",
-      "sort_order": 57,
-      "active": true
-    },
-    {
-      "id": 123,
-      "survey_type_id": 2,
       "table_no": "M402表",
       "name": "农产品生产者价格指数",
       "content": "",
@@ -1954,22 +1156,8 @@
     },
     {
       "id": 58,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M402表",
-      "name": "农产品生产者价格指数",
-      "content": "",
-      "period": "年报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "12-25",
-      "sort_order": 58,
-      "active": true
-    },
-    {
-      "id": 124,
-      "survey_type_id": 2,
       "table_no": "M402表",
       "name": "农产品生产者价格指数",
       "content": "",
@@ -1984,22 +1172,8 @@
     },
     {
       "id": 59,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "M405表",
-      "name": "农产品集贸市场价格",
-      "content": "",
-      "period": "月报",
-      "table_type": "综合定报表式",
-      "unit": "抽中县队",
-      "exempt": false,
-      "default_city_md": "12-26",
-      "default_province_md": "12-26",
-      "sort_order": 59,
-      "active": true
-    },
-    {
-      "id": 125,
-      "survey_type_id": 2,
       "table_no": "M405表",
       "name": "农产品集贸市场价格",
       "content": "",
@@ -2014,22 +1188,8 @@
     },
     {
       "id": 60,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A405表",
-      "name": "产粮大县粮食作物生产情况",
-      "content": "",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": false,
-      "default_city_md": null,
-      "default_province_md": "12-30",
-      "sort_order": 60,
-      "active": true
-    },
-    {
-      "id": 126,
-      "survey_type_id": 2,
       "table_no": "A405表",
       "name": "产粮大县粮食作物生产情况",
       "content": "",
@@ -2044,22 +1204,8 @@
     },
     {
       "id": 61,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A203表",
-      "name": "样本点所在村基本情况表",
-      "content": "",
-      "period": "季节报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": false,
-      "default_city_md": "02-28",
-      "default_province_md": "03-10",
-      "sort_order": 61,
-      "active": true
-    },
-    {
-      "id": 127,
-      "survey_type_id": 2,
       "table_no": "A203表",
       "name": "样本点所在村基本情况表",
       "content": "",
@@ -2074,22 +1220,8 @@
     },
     {
       "id": 62,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A101表",
-      "name": "农户耕地流转情况调查表",
-      "content": "",
-      "period": "年报",
-      "table_type": "综合年报表式",
-      "unit": "全部县调查队",
-      "exempt": true,
-      "default_city_md": null,
-      "default_province_md": null,
-      "sort_order": 62,
-      "active": true
-    },
-    {
-      "id": 128,
-      "survey_type_id": 2,
       "table_no": "A101表",
       "name": "农户耕地流转情况调查表",
       "content": "",
@@ -2104,22 +1236,8 @@
     },
     {
       "id": 63,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A213表",
-      "name": "样本村（网格）主要农作物种植情况遥感测量表",
-      "content": "",
-      "period": "年报",
-      "table_type": "基层定报表式",
-      "unit": "全部调查县（市、区）",
-      "exempt": true,
-      "default_city_md": null,
-      "default_province_md": null,
-      "sort_order": 63,
-      "active": true
-    },
-    {
-      "id": 129,
-      "survey_type_id": 2,
       "table_no": "A213表",
       "name": "样本村（网格）主要农作物种植情况遥感测量表",
       "content": "",
@@ -2134,22 +1252,8 @@
     },
     {
       "id": 64,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A302表",
-      "name": "粮食作物生产情况",
-      "content": "粮食播种面积及产量",
-      "period": "年报",
-      "table_type": "综合年报表式",
-      "unit": "总队",
-      "exempt": true,
-      "default_city_md": null,
-      "default_province_md": null,
-      "sort_order": 64,
-      "active": true
-    },
-    {
-      "id": 130,
-      "survey_type_id": 2,
       "table_no": "A302表",
       "name": "粮食作物生产情况",
       "content": "粮食播种面积及产量",
@@ -2164,22 +1268,8 @@
     },
     {
       "id": 65,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A404表",
-      "name": "农业生产经营单位农作物播种面积情况",
-      "content": "",
-      "period": "季节报",
-      "table_type": "综合定报表式",
-      "unit": "",
-      "exempt": true,
-      "default_city_md": null,
-      "default_province_md": null,
-      "sort_order": 65,
-      "active": true
-    },
-    {
-      "id": 131,
-      "survey_type_id": 2,
       "table_no": "A404表",
       "name": "农业生产经营单位农作物播种面积情况",
       "content": "",
@@ -2194,22 +1284,8 @@
     },
     {
       "id": 66,
+      "province_id": 1,
       "survey_type_id": 1,
-      "table_no": "A414表",
-      "name": "农作物种植用地更新测量表",
-      "content": "",
-      "period": "年报",
-      "table_type": "综合定报表式",
-      "unit": "总队",
-      "exempt": true,
-      "default_city_md": null,
-      "default_province_md": null,
-      "sort_order": 66,
-      "active": true
-    },
-    {
-      "id": 132,
-      "survey_type_id": 2,
       "table_no": "A414表",
       "name": "农作物种植用地更新测量表",
       "content": "",
@@ -2223,6 +1299,386 @@
       "active": true
     }
   ],
+  "task_inheritance": [
+    {
+      "province_id": 1,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 3,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 3,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 4,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 4,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 5,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 5,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 6,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 6,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 7,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 7,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 8,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 8,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 9,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 9,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 10,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 10,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 11,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 11,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 12,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 12,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 13,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 13,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 14,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 14,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 15,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 15,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 16,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 16,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 17,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 17,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 18,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 18,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 19,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 19,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 20,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 20,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 21,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 21,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 22,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 22,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 23,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 23,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 24,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 24,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 25,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 25,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 26,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 26,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 27,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 27,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 28,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 28,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 29,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 29,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 30,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 30,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 31,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 31,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 32,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 32,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 33,
+      "survey_type_id": 1,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    },
+    {
+      "province_id": 33,
+      "survey_type_id": 2,
+      "source_province_id": 1,
+      "source_survey_type_id": 1
+    }
+  ],
   "province_schedules": [],
-  "generated_at": "2026-12-24T02:04:17.171924+00:00"
+  "generated_at": "2026-12-24T02:33:41.808876+00:00"
 }

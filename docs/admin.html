@@ -85,6 +85,7 @@
       <button type="button" data-tab="types">调查业务</button>
       <button type="button" data-tab="provinces" class="active">省份管理</button>
       <button type="button" data-tab="tasks">任务库</button>
+      <button type="button" data-tab="inheritance">任务继承</button>
       <button type="button" data-tab="schedules">分省时间</button>
       <button type="button" data-tab="subscribers">订阅者</button>
       <button type="button" data-tab="logs">发送记录</button>
@@ -108,7 +109,7 @@
           </div>
           <div id="typeMsg" class="msg"></div>
         </form>
-        <div class="hint">业务用于区分不同的统计调查任务体系。新增业务后，在“任务库”把业务筛选到该业务，即可新增、编辑该业务的全部任务信息；“分省时间”也按业务分别维护。</div>
+        <div class="hint">业务用于区分不同的统计调查任务体系。系统只维护“安徽省 · 农业调查”一套主任务库；新增业务后，可在“任务继承”中设置继承的主任务库。</div>
       </div>
       <div class="card">
         <div class="split"><h2>业务列表</h2><span class="muted" id="typeCount"></span></div>
@@ -148,11 +149,10 @@
 
     <section id="tab-tasks" class="tab-panel hidden">
       <div class="card">
-        <h2>新增 / 编辑任务</h2>
+        <h2>新增 / 编辑任务（安徽省农业调查任务库）</h2>
         <form id="taskForm">
           <input id="taskEditId" type="hidden">
           <div class="row">
-            <div class="field"><label for="taskSurveyType">所属业务</label><select id="taskSurveyType" required></select></div>
             <div class="field"><label for="taskTableNo">表号</label><input id="taskTableNo" placeholder="例如：A204表"></div>
             <div class="field"><label for="taskName">任务名称</label><input id="taskName" placeholder="例如：农作物预计产量卡片" required></div>
             <div class="field"><label for="taskPeriod">期别</label><input id="taskPeriod" placeholder="例如：季节报"></div>
@@ -176,12 +176,27 @@
       </div>
       <div class="card">
         <div class="split">
-          <h2>任务库</h2>
-          <div class="actions"><select id="taskTypeFilter" style="width:150px"></select><input id="taskSearch" placeholder="搜索表号/任务名称" style="width:220px"><span class="muted" id="taskCount"></span></div>
+          <h2>安徽省农业调查任务库</h2>
+          <div class="actions"><input id="taskSearch" placeholder="搜索表号/任务名称" style="width:220px"><span class="muted" id="taskCount"></span></div>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>ID</th><th>业务</th><th>表号</th><th>任务名称</th><th>期别</th><th>市县 / 省级默认</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>表号</th><th>任务名称</th><th>期别</th><th>市县 / 省级默认</th><th>状态</th><th>操作</th></tr></thead>
           <tbody id="taskBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <section id="tab-inheritance" class="tab-panel hidden">
+      <div class="card">
+        <div class="split">
+          <h2>任务继承设置</h2>
+          <div class="actions"><button type="button" id="saveInheritanceBtn">保存继承设置</button></div>
+        </div>
+        <div class="hint" id="inheritanceHint">系统只维护“安徽省 · 农业调查”主任务库。其他省份和业务可以选择继承某个“省份 + 业务”的任务库；选择“不继承”保存后即取消该行继承。存在继承关系时，任务内容、默认时间跟随来源任务库，分省时间仍按本省覆盖设置生效。</div>
+        <div id="inheritanceMsg" class="msg"></div>
+        <div class="table-wrap" style="margin-top:10px"><table>
+          <thead><tr><th>省份</th><th>业务</th><th>继承来源（任务库）</th><th>状态</th></tr></thead>
+          <tbody id="inheritanceBody"></tbody>
         </table></div>
       </div>
     </section>
@@ -191,13 +206,13 @@
         <div class="split">
           <h2>分省时间维护</h2>
           <div class="actions">
-            <select id="scheduleType" style="min-width:140px"></select>
             <select id="scheduleProvince" style="min-width:180px"></select>
             <button type="button" class="secondary" id="fillDefaultsBtn">载入默认值</button>
             <button type="button" id="saveSchedulesBtn">保存本省覆盖</button>
+            <button type="button" class="danger" id="clearSchedulesBtn">清除本省覆盖</button>
           </div>
         </div>
-        <div class="hint">留空表示继承任务库默认时间；“免报覆盖”选“继承”表示沿用任务库。修改后保存即可，页面和邮件按该省时间生效。</div>
+        <div class="hint">任务来自“安徽省 · 农业调查”主任务库；留空表示沿用任务库默认时间；“免报覆盖”选“继承”表示沿用任务库。修改后保存即可，页面和邮件按该省时间生效。</div>
         <div id="scheduleMsg" class="msg"></div>
         <div class="table-wrap" style="margin-top:10px"><table>
           <thead><tr><th>表号</th><th>任务名称</th><th>默认市县 / 省级</th><th>市县覆盖</th><th>省级覆盖</th><th>免报覆盖</th><th>备注</th></tr></thead>
@@ -210,7 +225,7 @@
       <div class="card">
         <div class="split"><h2>订阅者</h2><div class="actions"><button type="button" class="secondary" id="refreshSubsBtn">刷新</button><span class="muted" id="subCount"></span></div></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>ID</th><th>邮箱</th><th>业务</th><th>省份</th><th>状态</th><th>周报日</th><th>订阅时间</th><th>退订时间</th></tr></thead>
+          <thead><tr><th>ID</th><th>邮箱</th><th>业务</th><th>省份</th><th>状态</th><th>周报日</th><th>订阅时间</th><th>退订时间</th><th>操作</th></tr></thead>
           <tbody id="subscriberBody"></tbody>
         </table></div>
       </div>
@@ -251,7 +266,7 @@
   const state = {
     token: sessionStorage.getItem('agri_admin_token') || '',
     email: sessionStorage.getItem('agri_admin_email') || '',
-    surveyTypes: [], provinces: [], tasks: [], schedules: [],
+    surveyTypes: [], provinces: [], tasks: [], inheritance: [], schedules: [],
     editingTypeId: null, editingProvinceId: null, editingTaskId: null,
     activeTab: 'provinces'
   };
@@ -334,29 +349,37 @@
   }
 
   async function loadBaseData() {
-    const [surveyTypes, provinces, tasks, schedules] = await Promise.all([
+    const [surveyTypes, provinces, tasks, inheritance, schedules] = await Promise.all([
       api('/rest/v1/survey_types?select=*&order=sort_order.asc,id.asc'),
       api('/rest/v1/provinces?select=*&order=sort_order.asc,id.asc'),
       api('/rest/v1/tasks?select=*&order=sort_order.asc,id.asc'),
+      api('/rest/v1/task_inheritance?select=*&order=province_id.asc,survey_type_id.asc'),
       api('/rest/v1/province_schedules?select=*&order=province_id.asc,task_id.asc')
     ]);
     state.surveyTypes = surveyTypes || [];
     state.provinces = provinces || [];
     state.tasks = tasks || [];
+    state.inheritance = inheritance || [];
     state.schedules = schedules || [];
     renderTypes();
-    renderTypeSelects();
     renderProvinces();
     renderTasks();
+    renderInheritance();
     renderScheduleProvinceSelect();
     if (!state.surveyTypes.length && !state.tasks.length) {
-      msg('typeMsg', '未读取到数据：请确认已执行 supabase/migrate_survey_types.sql，且当前登录邮箱已写入 app_admins。', false);
+      msg('typeMsg', '未读取到数据：请确认已执行 supabase/migrate_survey_types.sql 和 migrate_task_inheritance.sql，且当前登录邮箱已写入 app_admins。', false);
     }
   }
 
   function typeName(id) {
     const t = state.surveyTypes.find(x => Number(x.id) === Number(id));
     return t ? t.name : '';
+  }
+
+  function masterIds() {
+    const province = state.provinces.find(p => p.code === 'AH') || state.provinces.find(p => p.name === '安徽省');
+    const type = state.surveyTypes.find(t => t.code === 'NY') || state.surveyTypes.find(t => t.name === '农业调查');
+    return { provinceId: province ? Number(province.id) : null, typeId: type ? Number(type.id) : null };
   }
 
   function renderTypes() {
@@ -373,21 +396,10 @@
         <td><div class="actions">
           <button type="button" class="secondary small" onclick="editType(${Number(t.id)})">编辑</button>
           <button type="button" class="secondary small" onclick="toggleType(${Number(t.id)}, ${t.active ? 'false' : 'true'})">${t.active ? '停用' : '启用'}</button>
+          <button type="button" class="danger small" onclick="deleteType(${Number(t.id)})">删除</button>
         </div></td>
       </tr>`;
     }).join('') || '<tr><td colspan="7" class="muted">暂无调查业务</td></tr>';
-  }
-
-  function renderTypeSelects() {
-    const options = state.surveyTypes.map(t => `<option value="${t.id}">${esc(t.name)}${t.active ? '' : '（停用）'}</option>`).join('');
-    ['taskSurveyType', 'taskTypeFilter', 'scheduleType'].forEach(id => {
-      const sel = $(id);
-      if (!sel) return;
-      const current = sel.value;
-      sel.innerHTML = options;
-      if (current && state.surveyTypes.some(t => String(t.id) === String(current))) sel.value = current;
-      else if (state.surveyTypes.length) sel.value = String(state.surveyTypes[0].id);
-    });
   }
 
   window.editType = (id) => {
@@ -408,6 +420,17 @@
       await api(`/rest/v1/survey_types?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
       await loadBaseData();
       msg('typeMsg', active ? '业务已启用。' : '业务已停用。', true);
+    } catch (e) { msg('typeMsg', e.message, false); }
+  };
+
+  window.deleteType = async (id) => {
+    const t = state.surveyTypes.find(x => Number(x.id) === Number(id));
+    if (!t) return;
+    if (!window.confirm(`确定删除业务“${t.name}”吗？该操作不可恢复；如果该业务下仍有任务或订阅，系统会拒绝删除。`)) return;
+    try {
+      await api(`/rest/v1/survey_types?id=eq.${id}`, { method: 'DELETE' });
+      await loadBaseData();
+      msg('typeMsg', '业务已删除。', true);
     } catch (e) { msg('typeMsg', e.message, false); }
   };
 
@@ -453,6 +476,7 @@
         <td><div class="actions">
           <button type="button" class="secondary small" onclick="editProvince(${Number(p.id)})">编辑</button>
           <button type="button" class="secondary small" onclick="toggleProvince(${Number(p.id)}, ${p.active ? 'false' : 'true'})">${p.active ? '停用' : '启用'}</button>
+          <button type="button" class="danger small" onclick="deleteProvince(${Number(p.id)})">删除</button>
         </div></td>
       </tr>`).join('') || '<tr><td colspan="6" class="muted">暂无省份</td></tr>';
   }
@@ -475,6 +499,17 @@
       await api(`/rest/v1/provinces?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
       await loadBaseData();
       msg('provinceMsg', active ? '省份已启用。' : '省份已停用。', true);
+    } catch (e) { msg('provinceMsg', e.message, false); }
+  };
+
+  window.deleteProvince = async (id) => {
+    const p = state.provinces.find(x => Number(x.id) === Number(id));
+    if (!p) return;
+    if (!window.confirm(`确定删除省份“${p.name}”吗？该操作不可恢复；如果该省份下有任务、订阅或继承配置，系统会拒绝删除，可先停用。`)) return;
+    try {
+      await api(`/rest/v1/provinces?id=eq.${id}`, { method: 'DELETE' });
+      await loadBaseData();
+      msg('provinceMsg', '省份已删除。', true);
     } catch (e) { msg('provinceMsg', e.message, false); }
   };
 
@@ -510,14 +545,13 @@
 
   function renderTasks() {
     const q = ($('taskSearch').value || '').trim().toLowerCase();
-    const typeFilter = Number($('taskTypeFilter').value || 0);
-    const list = state.tasks.filter(t => (!typeFilter || Number(t.survey_type_id) === typeFilter) &&
-      (!q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q)));
-    $('taskCount').textContent = `显示 ${list.length} / ${state.tasks.length} 条`;
+    const m = masterIds();
+    const masterTasks = state.tasks.filter(t => (!m.provinceId || Number(t.province_id) === m.provinceId) && (!m.typeId || Number(t.survey_type_id) === m.typeId));
+    const list = masterTasks.filter(t => !q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q));
+    $('taskCount').textContent = `显示 ${list.length} / ${masterTasks.length} 条`;
     $('taskBody').innerHTML = list.map(t => `
       <tr>
         <td>${esc(t.id)}</td>
-        <td>${esc(typeName(t.survey_type_id))}</td>
         <td>${esc(t.table_no || '')}</td>
         <td>${esc(t.name || '')}</td>
         <td>${esc(t.period || '')}</td>
@@ -526,8 +560,9 @@
         <td><div class="actions">
           <button type="button" class="secondary small" onclick="editTask(${Number(t.id)})">编辑</button>
           <button type="button" class="secondary small" onclick="toggleTask(${Number(t.id)}, ${t.active ? 'false' : 'true'})">${t.active ? '停用' : '启用'}</button>
+          <button type="button" class="danger small" onclick="deleteTask(${Number(t.id)})">删除</button>
         </div></td>
-      </tr>`).join('') || '<tr><td colspan="8" class="muted">当前筛选条件下暂无任务</td></tr>';
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">当前筛选条件下暂无任务</td></tr>';
   }
 
   window.editTask = (id) => {
@@ -535,7 +570,6 @@
     if (!t) return;
     state.editingTaskId = Number(t.id);
     $('taskEditId').value = t.id;
-    if (t.survey_type_id) $('taskSurveyType').value = String(t.survey_type_id);
     $('taskTableNo').value = t.table_no || '';
     $('taskName').value = t.name || '';
     $('taskContent').value = t.content || '';
@@ -559,12 +593,21 @@
     } catch (e) { msg('taskMsg', e.message, false); }
   };
 
+  window.deleteTask = async (id) => {
+    const t = state.tasks.find(x => Number(x.id) === Number(id));
+    if (!t) return;
+    if (!window.confirm(`确定删除任务“${t.name}”吗？该操作不可恢复，该任务的分省时间覆盖也会一并删除。`)) return;
+    try {
+      await api(`/rest/v1/tasks?id=eq.${id}`, { method: 'DELETE' });
+      await loadBaseData();
+      msg('taskMsg', '任务已删除。', true);
+    } catch (e) { msg('taskMsg', e.message, false); }
+  };
+
   function resetTaskForm() {
     state.editingTaskId = null;
     $('taskForm').reset();
     $('taskEditId').value = '';
-    const preferred = $('taskTypeFilter').value || (state.surveyTypes[0] ? state.surveyTypes[0].id : '');
-    if (preferred) $('taskSurveyType').value = String(preferred);
     $('taskSort').value = 100;
     $('taskActive').checked = true;
     msg('taskMsg', '', true);
@@ -585,10 +628,11 @@
     const cityMd = $('taskCityMd').value.trim() || null;
     const provinceMd = $('taskProvinceMd').value.trim() || null;
     if (!validMd(cityMd) || !validMd(provinceMd)) return msg('taskMsg', '日期格式应为 MM-DD，例如 07-20。', false);
-    const typeId = Number($('taskSurveyType').value);
-    if (!typeId) return msg('taskMsg', '请选择所属业务。', false);
+    const m = masterIds();
+    if (!m.provinceId || !m.typeId) return msg('taskMsg', '缺少“安徽省 · 农业调查”主任务库配置，请先检查省份和业务数据。', false);
     const payload = {
-      survey_type_id: typeId,
+      province_id: m.provinceId,
+      survey_type_id: m.typeId,
       table_no: $('taskTableNo').value.trim(),
       name: $('taskName').value.trim(),
       content: $('taskContent').value.trim(),
@@ -628,10 +672,10 @@
 
   function renderScheduleTable() {
     const pid = Number($('scheduleProvince').value);
-    const typeId = Number($('scheduleType').value || 0);
     const body = $('scheduleBody');
     if (!pid) { body.innerHTML = '<tr><td colspan="7" class="muted">请先选择省份</td></tr>'; return; }
-    const list = state.tasks.filter(t => !typeId || Number(t.survey_type_id) === Number(typeId));
+    const m = masterIds();
+    const list = state.tasks.filter(t => (!m.provinceId || Number(t.province_id) === m.provinceId) && (!m.typeId || Number(t.survey_type_id) === m.typeId));
     body.innerHTML = list.map(t => {
       const s = scheduleFor(pid, t.id) || {};
       const exemptVal = s.exempt_override === true ? 'true' : (s.exempt_override === false ? 'false' : '');
@@ -644,7 +688,19 @@
         <td><select class="sched-exempt" style="min-width:84px"><option value="" ${exemptVal === '' ? 'selected' : ''}>继承</option><option value="true" ${exemptVal === 'true' ? 'selected' : ''}>是</option><option value="false" ${exemptVal === 'false' ? 'selected' : ''}>否</option></select></td>
         <td><input class="sched-note" value="${esc(s.note || '')}" placeholder="备注" style="min-width:140px"></td>
       </tr>`;
-    }).join('') || '<tr><td colspan="7" class="muted">当前业务暂无任务</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">主任务库暂无任务</td></tr>';
+  }
+
+  async function clearSchedules() {
+    const pid = Number($('scheduleProvince').value);
+    if (!pid) return;
+    const p = state.provinces.find(x => Number(x.id) === pid);
+    if (!window.confirm(`确定删除“${p ? p.name : pid}”的全部分省时间覆盖吗？删除后该省份恢复继承任务库默认时间。`)) return;
+    try {
+      await api(`/rest/v1/province_schedules?province_id=eq.${pid}`, { method: 'DELETE' });
+      await loadBaseData();
+      msg('scheduleMsg', '已清除本省的全部分省时间覆盖。', true);
+    } catch (e) { msg('scheduleMsg', e.message, false); }
   }
 
   function fillDefaults() {
@@ -695,6 +751,90 @@
     } catch (e) { msg('scheduleMsg', e.message, false); }
   }
 
+  function provinceName(id) {
+    const p = state.provinces.find(x => Number(x.id) === Number(id));
+    return p ? p.name : '';
+  }
+
+  function taskLibraries() {
+    const map = new Map();
+    state.tasks.forEach(t => {
+      const key = `${Number(t.province_id)}:${Number(t.survey_type_id)}`;
+      map.set(key, (map.get(key) || 0) + 1);
+    });
+    return Array.from(map.entries()).map(([key, count]) => {
+      const [provinceId, typeId] = key.split(':').map(Number);
+      return { key, provinceId, typeId, count, label: `${provinceName(provinceId)} · ${typeName(typeId)}` };
+    });
+  }
+
+  function renderInheritance() {
+    const m = masterIds();
+    const libraries = taskLibraries();
+    const libraryKeys = new Set(libraries.map(l => l.key));
+    const masterLib = libraries.find(l => l.provinceId === m.provinceId && l.typeId === m.typeId);
+    $('inheritanceHint').textContent = masterLib
+      ? `当前主任务库：${provinceName(masterLib.provinceId)} · ${typeName(masterLib.typeId)}（${masterLib.count} 条任务）。其他省份和业务可以选择继承某个“省份 + 业务”的任务库；选择“不继承”保存后即取消该行继承。`
+      : '当前没有可用任务库，请先在“任务库”中维护“安徽省 · 农业调查”任务。';
+    const map = new Map(state.inheritance.map(x => [`${Number(x.province_id)}:${Number(x.survey_type_id)}`, x]));
+    const rows = [];
+    state.surveyTypes.forEach(t => {
+      state.provinces.forEach(p => {
+        if (Number(p.id) === m.provinceId && Number(t.id) === m.typeId) return;
+        const key = `${Number(p.id)}:${Number(t.id)}`;
+        const cur = map.get(key);
+        const curKey = cur ? `${Number(cur.source_province_id)}:${Number(cur.source_survey_type_id)}` : '';
+        const options = ['<option value="">不继承（暂无任务）</option>'].concat(
+          libraries.filter(l => l.key !== key).map(l => `<option value="${l.key}" ${l.key === curKey ? 'selected' : ''}>${esc(l.label)}（${l.count} 条）</option>`)
+        ).join('');
+        rows.push(`<tr data-province-id="${Number(p.id)}" data-type-id="${Number(t.id)}">
+          <td>${esc(p.name)}${p.active ? '' : '（停用）'}</td>
+          <td>${esc(t.name)}${t.active ? '' : '（停用）'}</td>
+          <td><select class="inherit-select" style="min-width:230px">${options}</select></td>
+          <td>${cur && libraryKeys.has(curKey) ? '<span class="tag on">已继承</span>' : (cur ? '<span class="tag off">来源无任务</span>' : '<span class="tag">未继承</span>')}</td>
+        </tr>`);
+      });
+    });
+    $('inheritanceBody').innerHTML = rows.join('') || '<tr><td colspan="4" class="muted">没有需要设置的省份或业务</td></tr>';
+  }
+
+  async function saveInheritance() {
+    try {
+      const rows = [];
+      const deletes = [];
+      document.querySelectorAll('#inheritanceBody tr[data-province-id]').forEach(tr => {
+        const pid = Number(tr.dataset.provinceId);
+        const tid = Number(tr.dataset.typeId);
+        const val = tr.querySelector('.inherit-select').value;
+        const existing = state.inheritance.find(x => Number(x.province_id) === pid && Number(x.survey_type_id) === tid);
+        if (!val) {
+          if (existing) deletes.push([pid, tid]);
+          return;
+        }
+        const [sourceProvinceId, sourceTypeId] = val.split(':').map(Number);
+        if (sourceProvinceId === pid && sourceTypeId === tid) return;
+        rows.push({
+          province_id: pid,
+          survey_type_id: tid,
+          source_province_id: sourceProvinceId,
+          source_survey_type_id: sourceTypeId
+        });
+      });
+      if (rows.length) {
+        await api('/rest/v1/task_inheritance?on_conflict=province_id,survey_type_id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify(rows)
+        });
+      }
+      for (const [pid, tid] of deletes) {
+        await api(`/rest/v1/task_inheritance?province_id=eq.${pid}&survey_type_id=eq.${tid}`, { method: 'DELETE' });
+      }
+      await loadBaseData();
+      msg('inheritanceMsg', `继承设置已保存：更新 ${rows.length} 条，取消 ${deletes.length} 条。`, true);
+    } catch (e) { msg('inheritanceMsg', e.message, false); }
+  }
+
   async function loadSubscribers() {
     try {
       const rows = await api('/rest/v1/subscribers?select=id,email,province_id,survey_type_id,status,digest_weekday,created_at,unsubscribed_at,confirmed_at&order=created_at.desc&limit=500');
@@ -710,7 +850,16 @@
           <td>${esc(r.digest_weekday || '')}</td>
           <td>${esc(r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
           <td>${esc(r.unsubscribed_at ? new Date(r.unsubscribed_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '')}</td>
-        </tr>`).join('') || '<tr><td colspan="8" class="muted">暂无订阅者</td></tr>';
+          <td><button type="button" class="danger small" onclick="deleteSubscriber(${Number(r.id)})">删除</button></td>
+        </tr>`).join('') || '<tr><td colspan="9" class="muted">暂无订阅者</td></tr>';
+    } catch (e) { $('subCount').textContent = e.message; }
+  }
+
+  window.deleteSubscriber = async (id) => {
+    if (!window.confirm('确定删除这条订阅记录吗？该操作不可恢复，相关发送记录也会一并删除。')) return;
+    try {
+      await api(`/rest/v1/subscribers?id=eq.${id}`, { method: 'DELETE' });
+      await loadSubscribers();
     } catch (e) { $('subCount').textContent = e.message; }
   }
 
@@ -782,6 +931,7 @@
     if (tab === 'subscribers') loadSubscribers();
     if (tab === 'logs') loadLogs();
     if (tab === 'schedules') renderScheduleTable();
+    if (tab === 'inheritance') renderInheritance();
   }
 
   async function init() {
@@ -815,11 +965,11 @@
     $('taskForm').addEventListener('submit', saveTask);
     $('taskResetBtn').addEventListener('click', resetTaskForm);
     $('taskSearch').addEventListener('input', renderTasks);
-    $('taskTypeFilter').addEventListener('change', renderTasks);
-    $('scheduleType').addEventListener('change', renderScheduleTable);
+    $('saveInheritanceBtn').addEventListener('click', saveInheritance);
     $('scheduleProvince').addEventListener('change', renderScheduleTable);
     $('fillDefaultsBtn').addEventListener('click', fillDefaults);
     $('saveSchedulesBtn').addEventListener('click', saveSchedules);
+    $('clearSchedulesBtn').addEventListener('click', clearSchedules);
     $('refreshSubsBtn').addEventListener('click', loadSubscribers);
     $('refreshLogsBtn').addEventListener('click', loadLogs);
     $('openPasswordBtn').addEventListener('click', () => switchTab('account'));

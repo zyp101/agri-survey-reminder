@@ -110,5 +110,21 @@ class TaskLogicTests(unittest.TestCase):
         self.assertIn("早稻产量预计", html)
 
 
+class InheritanceTests(unittest.TestCase):
+    def test_own_tasks_used_first(self):
+        from agri_reminder.reminder import _resolve_tasks
+        libs = {(1, 1): [{"id": 1}], (3, 1): [{"id": 9}]}
+        links = {(3, 1): (1, 1)}
+        self.assertEqual(_resolve_tasks(3, 1, libs, links), [{"id": 9}])
+
+    def test_inherit_chain_and_cycle(self):
+        from agri_reminder.reminder import _resolve_tasks
+        libs = {(1, 1): [{"id": 1}]}
+        links = {(3, 1): (5, 1), (5, 1): (1, 1), (8, 1): (9, 1), (9, 1): (8, 1)}
+        self.assertEqual(_resolve_tasks(3, 1, libs, links), [{"id": 1}])
+        self.assertEqual(_resolve_tasks(8, 1, libs, links), [])
+        self.assertEqual(_resolve_tasks(7, 1, libs, links), [])
+
+
 if __name__ == "__main__":
     unittest.main()
