@@ -81,22 +81,24 @@ def render_email(
     nonurgent: list[dict],
     exempt: list[dict],
     unsubscribe_url: str | None = None,
+    survey_type_name: str = "农业调查",
 ) -> tuple[str, str, str]:
+    label = f"{province_name}{survey_type_name}任务提醒"
     if kind == "urgent":
-        subject = f"【紧急】{province_name}农业调查任务提醒（{format_date_cn(today)}）"
+        subject = f"【紧急】{label}（{format_date_cn(today)}）"
         intro = "以下是有 7 天内到期的调查任务，请优先处理。"
     elif kind == "weekly":
-        subject = f"{province_name}农业调查任务周报（{format_date_cn(today)}）"
+        subject = f"{province_name}{survey_type_name}任务周报（{format_date_cn(today)}）"
         intro = "以下是未来 8 至 90 天内到期的调查任务周报。"
     else:
-        subject = f"【紧急】{province_name}农业调查任务提醒 + 周报（{format_date_cn(today)}）"
+        subject = f"【紧急】{label} + 周报（{format_date_cn(today)}）"
         intro = "以下包含 7 天内紧急任务，以及未来 8 至 90 天任务周报。"
 
     parts = [
         '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Microsoft YaHei\',sans-serif;'
         'line-height:1.6;color:#111827;max-width:720px;margin:0 auto;background:#f3f4f6;padding:20px">',
         '<div style="background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:18px">',
-        f'<div style="font-size:20px;font-weight:700;margin-bottom:4px">{escape(province_name)}农业调查任务提醒</div>',
+        f'<div style="font-size:20px;font-weight:700;margin-bottom:4px">{escape(province_name)}{escape(survey_type_name)}任务提醒</div>',
         f'<div style="font-size:13px;opacity:.92">{escape(format_date_cn(today))}</div>',
         "</div>",
         '<div style="background:#ffffff;border-radius:10px;padding:18px 20px">',
@@ -121,19 +123,19 @@ def render_email(
         parts.append(
             '<p style="font-size:12px;color:#6b7280;text-align:center;margin:14px 0 0">'
             f'<a href="{escape(unsubscribe_url)}" style="color:#6b7280">退订每日/每周提醒</a>'
-            "　·　此邮件由农业调查任务提醒系统自动发送"
+            "　·　此邮件由统计调查任务提醒系统自动发送"
             "</p>"
         )
     else:
         parts.append(
             '<p style="font-size:12px;color:#6b7280;text-align:center;margin:14px 0 0">'
-            "此邮件由农业调查任务提醒系统自动发送</p>"
+            "此邮件由统计调查任务提醒系统自动发送</p>"
         )
     parts.append("</div>")
     html = "\n".join(parts)
 
     text_lines = [
-        f"{province_name}农业调查任务提醒",
+        f"{province_name}{survey_type_name}任务提醒",
         format_date_cn(today),
         intro,
         "",

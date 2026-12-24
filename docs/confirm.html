@@ -17,7 +17,7 @@
 </head>
 <body>
 <div class="card">
-  <h1>确认订阅农业调查任务提醒</h1>
+  <h1>确认订阅统计调查任务提醒</h1>
   <p id="status">正在确认订阅……</p>
   <a href="index.html">返回任务展示页</a>
 </div>
@@ -55,8 +55,9 @@
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
       if (data && data.ok) {
-        const province = data.province_name ? `${data.province_name} ` : '';
-        status.textContent = `订阅已确认：${province}农业调查任务提醒已生效。紧急任务每日提醒，非紧急任务每周汇总一次。`;
+        const province = data.province_name || '';
+        const business = data.survey_type_name || '';
+        status.textContent = `订阅已确认：${province}${business}任务提醒已生效。紧急任务每日提醒，非紧急任务每周汇总一次。`;
         status.className = 'ok';
       } else {
         status.textContent = (data && data.message) || '确认链接无效、已使用或已过期，请重新提交订阅。';

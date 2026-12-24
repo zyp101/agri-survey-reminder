@@ -21,9 +21,14 @@ def _load_data(sb: SupabaseClient, today: date):
         "id,name,code,active,sort_order",
         params={"active": "eq.true", "order": "sort_order.asc,id.asc"},
     )
+    survey_types = sb.select(
+        "survey_types",
+        "id,name,code,active,sort_order",
+        params={"active": "eq.true", "order": "sort_order.asc,id.asc"},
+    )
     tasks = sb.select(
         "tasks",
-        "id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
+        "id,survey_type_id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
         params={"active": "eq.true", "order": "sort_order.asc,id.asc"},
     )
     schedules = sb.select(
@@ -33,7 +38,7 @@ def _load_data(sb: SupabaseClient, today: date):
     )
     subscribers = sb.select(
         "subscribers",
-        "id,email,province_id,status,unsubscribe_token,digest_weekday,confirmed_at",
+        "id,email,province_id,survey_type_id,status,unsubscribe_token,digest_weekday,confirmed_at",
         params={"status": "eq.active", "confirmed_at": "not.is.null", "order": "id.asc"},
     )
     logs = sb.select(
@@ -41,7 +46,7 @@ def _load_data(sb: SupabaseClient, today: date):
         "subscriber_id,status",
         params={"send_date": f"eq.{today.isoformat()}"},
     )
-    return provinces, tasks, schedules, subscribers, logs
+    return provinces, survey_types, tasks, schedules, subscribers, logs
 
 
 def run(
@@ -65,8 +70,14 @@ def run(
         max_daily = 280
     max_daily = max(1, min(max_daily, 300))
 
-    provinces, tasks, schedules, subscribers, logs = _load_data(sb, today)
+    provinces, survey_types, tasks, schedules, subscribers, logs = _load_data(sb, today)
     province_by_id = {int(p["id"]): p for p in provinces}
+    survey_by_id = {int(t["id"]): t for t in survey_types}
+    tasks_by_survey: dict[int, list[dict]] = {}
+    for task in tasks:
+        tid = int(task.get("survey_type_id") or 0)
+        if tid in survey_by_id:
+            tasks_by_survey.setdefault(tid, []).append(task)
     schedules_by_province: dict[int, dict[int, dict]] = {}
     for row in schedules:
         pid = int(row["province_id"])
@@ -77,7 +88,7 @@ def run(
         for log in logs
         if log.get("status") == "sent"
     }
-    views_cache: dict[int, list[dict]] = {}
+    views_cache: dict[tuple[int, int], list[dict]] = {}
     candidates: list[dict] = []
 
     for subscriber in subscribers:
@@ -85,17 +96,20 @@ def run(
         if sid in sent_today:
             continue
         pid = int(subscriber["province_id"])
+        type_id = int(subscriber.get("survey_type_id") or 0)
         province = province_by_id.get(pid)
-        if not province:
+        survey_type = survey_by_id.get(type_id)
+        if not province or not survey_type:
             continue
-        if pid not in views_cache:
-            views_cache[pid] = build_task_views(
-                tasks,
+        cache_key = (pid, type_id)
+        if cache_key not in views_cache:
+            views_cache[cache_key] = build_task_views(
+                tasks_by_survey.get(type_id, []),
                 schedules_by_province.get(pid, {}),
                 today,
                 deadline_mode=deadline_mode,
             )
-        urgent, nonurgent, exempt = split_views(views_cache[pid])
+        urgent, nonurgent, exempt = split_views(views_cache[cache_key])
         digest_weekday = int(subscriber.get("digest_weekday") or 1)
         kind = choose_email_kind(urgent, nonurgent, today, digest_weekday)
         if not kind:
@@ -104,6 +118,7 @@ def run(
             {
                 "subscriber": subscriber,
                 "province": province,
+                "survey_type": survey_type,
                 "kind": kind,
                 "urgent": urgent,
                 "nonurgent": nonurgent,
@@ -129,6 +144,7 @@ def run(
     for cand in selected:
         subscriber = cand["subscriber"]
         province = cand["province"]
+        survey_type = cand["survey_type"]
         token = subscriber.get("unsubscribe_token") or ""
         unsubscribe_url = f"{public_site}/unsubscribe.html?token={quote(str(token))}" if token else None
         subject, html, text = render_email(
@@ -139,12 +155,13 @@ def run(
             nonurgent=cand["nonurgent"],
             exempt=cand["exempt"],
             unsubscribe_url=unsubscribe_url,
+            survey_type_name=survey_type.get("name") or "农业调查",
         )
         email = subscriber["email"]
         if dry_run:
             if verbose:
                 print(
-                    f"[dry-run] {email} | {province['name']} | {cand['kind']} | "
+                    f"[dry-run] {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | "
                     f"urgent={len(cand['urgent'])} weekly={len(cand['nonurgent'])}"
                 )
             sent_count += 1
@@ -155,6 +172,7 @@ def run(
             "subscriber_id": int(subscriber["id"]),
             "email": email,
             "province_id": int(province["id"]),
+            "survey_type_id": int(survey_type["id"]),
             "kind": cand["kind"],
             "status": "failed",
             "message_id": None,
@@ -173,7 +191,7 @@ def run(
             log_row["message_id"] = message_id or None
             sent_count += 1
             if verbose:
-                print(f"✅ 已发送 {email} | {province['name']} | {cand['kind']} | {message_id}")
+                print(f"✅ 已发送 {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | {message_id}")
         except Exception as exc:  # noqa: BLE001 - 单封失败不能中断整批
             failed_count += 1
             log_row["status"] = "failed"

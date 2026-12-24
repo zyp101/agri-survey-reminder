@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>农业调查任务时间表</title>
+<title>统计调查任务时间表</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -14,7 +14,7 @@
     color: #111827;
   }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
-  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; color: #fff; }
+  .topbar { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 18px; color: #fff; }
   .topbar a { color: #fff; text-decoration: none; font-size: 14px; background: rgba(255,255,255,.18); padding: 7px 12px; border-radius: 8px; }
   .hero { text-align: center; color: #fff; padding: 18px 8px 26px; }
   .hero h1 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 36px); }
@@ -82,7 +82,7 @@
   .deadline-year { font-size: 12px; color: #6b7280; }
   .note { margin-top: 8px; font-size: 13px; color: #92400e; background: #fffbeb; border-radius: 6px; padding: 7px 9px; }
   .empty-month { grid-column: 1 / -1; color: #6b7280; font-size: 14px; padding: 8px 4px; }
-  .subscribe { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  .subscribe { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; gap: 10px; align-items: end; }
   .subscribe .field { display: flex; flex-direction: column; gap: 6px; }
   .field label { font-size: 13px; font-weight: 700; color: #374151; }
   button { border: 0; border-radius: 8px; padding: 11px 18px; font-size: 15px; font-weight: 700; background: #4f46e5; color: #fff; cursor: pointer; }
@@ -103,17 +103,18 @@
 <body>
 <div class="wrap">
   <div class="topbar">
-    <span style="font-size:14px;opacity:.9">农业调查任务提醒</span>
     <a href="admin.html">管理后台</a>
   </div>
 
   <div class="hero">
-    <h1>🌾 农业调查任务时间表</h1>
+    <h1>📊 统计调查任务时间表</h1>
     <p>按月份查看全年上报任务、时间期限与剩余天数；紧急任务每日提醒，非紧急任务每周汇总</p>
   </div>
 
   <div class="panel">
     <div class="toolbar">
+      <label for="surveyTypeSelect">选择业务</label>
+      <select id="surveyTypeSelect" class="grow"></select>
       <label for="provinceSelect">选择省份</label>
       <select id="provinceSelect" class="grow"></select>
       <span id="todayLabel" class="pill"></span>
@@ -134,6 +135,10 @@
       <div class="field">
         <label for="subEmail">邮箱</label>
         <input id="subEmail" name="email" type="email" autocomplete="email" placeholder="name@example.com" required>
+      </div>
+      <div class="field">
+        <label for="subSurveyType">订阅业务</label>
+        <select id="subSurveyType" name="survey_type" required></select>
       </div>
       <div class="field">
         <label for="subProvince">订阅省份</label>
@@ -165,7 +170,8 @@
 (function () {
   const CFG = window.APP_CONFIG || {};
   const state = {
-    data: { provinces: [], tasks: [], province_schedules: [] },
+    data: { survey_types: [], provinces: [], tasks: [], province_schedules: [] },
+    selectedSurveyType: null,
     selectedProvince: null,
     activeMonth: 'all'
   };
@@ -228,12 +234,19 @@
   }
 
   function normalize(data) {
+    let surveyTypes = (data.survey_types || []).map(t => ({ ...t, id: Number(t.id), active: t.active !== false, sort_order: Number(t.sort_order || 100) }))
+      .filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    if (!surveyTypes.length) surveyTypes = [{ id: 1, name: '农业调查', code: 'NY', active: true, sort_order: 1 }];
+    const typeIds = new Set(surveyTypes.map(t => t.id));
+    const defaultTypeId = surveyTypes[0].id;
     const provinces = (data.provinces || []).map(p => ({ ...p, id: Number(p.id), active: p.active !== false, sort_order: Number(p.sort_order || 100) }))
       .filter(p => p.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
-    const tasks = (data.tasks || []).map(t => ({ ...t, id: Number(t.id), sort_order: Number(t.sort_order || 100), active: t.active !== false }))
-      .filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    const tasks = (data.tasks || []).map(t => {
+      const typeId = Number(t.survey_type_id || defaultTypeId);
+      return { ...t, id: Number(t.id), survey_type_id: typeIds.has(typeId) ? typeId : defaultTypeId, sort_order: Number(t.sort_order || 100), active: t.active !== false };
+    }).filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
     const schedules = (data.province_schedules || []).map(s => ({ ...s, province_id: Number(s.province_id), task_id: Number(s.task_id) }));
-    return { provinces, tasks, province_schedules: schedules };
+    return { survey_types: surveyTypes, provinces, tasks, province_schedules: schedules };
   }
 
   async function loadFallback() {
@@ -251,31 +264,40 @@
       if (!r.ok) throw new Error(`Supabase ${r.status}`);
       return r.json();
     };
-    const [provinces, tasks, schedules] = await Promise.all([
+    const [surveyTypes, provinces, tasks, schedules] = await Promise.all([
+      query('survey_types?select=id,name,code,active,sort_order&active=eq.true&order=sort_order.asc,id.asc'),
       query('provinces?select=*&active=eq.true&order=sort_order.asc,id.asc'),
       query('tasks?select=*&active=eq.true&order=sort_order.asc,id.asc'),
       query('province_schedules?select=*&order=province_id.asc,task_id.asc')
     ]);
-    return normalize({ provinces, tasks, province_schedules: schedules });
+    return normalize({ survey_types: surveyTypes, provinces, tasks, province_schedules: schedules });
   }
 
-  function populateProvinceSelects() {
-    const main = $('provinceSelect');
-    const sub = $('subProvince');
-    const options = state.data.provinces.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-    main.innerHTML = options;
-    sub.innerHTML = options;
+  function populateSelects() {
+    const surveyOptions = state.data.survey_types.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+    $('surveyTypeSelect').innerHTML = surveyOptions;
+    $('subSurveyType').innerHTML = surveyOptions;
+    $('provinceSelect').innerHTML = state.data.provinces.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+    $('subProvince').innerHTML = $('provinceSelect').innerHTML;
+
+    if (state.selectedSurveyType == null && state.data.survey_types.length) {
+      const preferredType = state.data.survey_types.find(t => t.code === 'NY') || state.data.survey_types[0];
+      state.selectedSurveyType = preferredType.id;
+    }
     if (state.selectedProvince == null && state.data.provinces.length) {
       state.selectedProvince = state.data.provinces[0].id;
     }
+    if (state.selectedSurveyType != null) {
+      $('surveyTypeSelect').value = String(state.selectedSurveyType);
+      $('subSurveyType').value = String(state.selectedSurveyType);
+    }
     if (state.selectedProvince != null) {
-      main.value = String(state.selectedProvince);
-      sub.value = String(state.selectedProvince);
+      $('provinceSelect').value = String(state.selectedProvince);
+      $('subProvince').value = String(state.selectedProvince);
     }
   }
 
-  function buildViews(provinceId) {
-    const taskById = new Map(state.data.tasks.map(t => [Number(t.id), t]));
+  function buildViews(provinceId, surveyTypeId) {
     const scheduleMap = new Map();
     state.data.province_schedules.forEach(s => {
       if (Number(s.province_id) === Number(provinceId)) scheduleMap.set(Number(s.task_id), s);
@@ -284,7 +306,8 @@
     const todayMonth = today.getUTCMonth() + 1;
     const todayDay = today.getUTCDate();
     const out = [];
-    for (const task of state.data.tasks) {
+    const typeTasks = state.data.tasks.filter(t => Number(t.survey_type_id) === Number(surveyTypeId));
+    for (const task of typeTasks) {
       const schedule = scheduleMap.get(Number(task.id)) || {};
       const cityMd = schedule.city_md || task.default_city_md || null;
       const provinceMd = schedule.province_md || task.default_province_md || null;
@@ -435,17 +458,18 @@
     const content = $('content');
     const summary = $('summary');
     const province = state.data.provinces.find(p => p.id === Number(state.selectedProvince));
+    const surveyType = state.data.survey_types.find(t => t.id === Number(state.selectedSurveyType));
     const now = getTodayShanghai();
     $('todayLabel').textContent = `今天：${now.y}年${String(now.m).padStart(2,'0')}月${String(now.d).padStart(2,'0')}日`;
-    if (!province) {
-      status.textContent = '暂无启用的省份，请先在管理后台新增省份。';
+    if (!surveyType || !province) {
+      status.textContent = !surveyType ? '暂无启用的调查业务，请先在管理后台新增业务。' : '暂无启用的省份，请先在管理后台新增省份。';
       status.classList.remove('hidden');
       content.innerHTML = '';
       summary.innerHTML = '';
       $('monthNav').innerHTML = '';
       return;
     }
-    const views = buildViews(province.id);
+    const views = buildViews(province.id, surveyType.id);
     const dated = views.filter(v => v.month >= 1);
     const special = views.filter(v => v.month === 0);
     const monthCounts = {};
@@ -457,7 +481,7 @@
 
     status.classList.add('hidden');
     summary.innerHTML = `
-      <span class="pill">${esc(province.name)}</span>
+      <span class="pill">${esc(surveyType.name)} · ${esc(province.name)}</span>
       <span class="pill">全年任务 ${dated.length} 项</span>
       <span class="pill">本月（${now.m}月） ${currentMonthCount} 项</span>
       <span class="pill red">7 天内紧急 ${urgent.length} 项</span>
@@ -519,10 +543,13 @@
   async function handleSubscribe(evt) {
     evt.preventDefault();
     const email = $('subEmail').value.trim();
+    const surveyTypeId = Number($('subSurveyType').value);
     const provinceId = Number($('subProvince').value);
+    const surveyType = state.data.survey_types.find(t => t.id === surveyTypeId);
     const honeypot = $('honeypot').value;
     if (!email) return setSubscribeMsg('请输入邮箱。', false);
-    if (!provinceId) return setSubscribeMsg('请选择省份。', false);
+    if (!surveyTypeId) return setSubscribeMsg('请选择订阅业务。', false);
+    if (!provinceId) return setSubscribeMsg('请选择订阅省份。', false);
     if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) {
       return setSubscribeMsg('订阅服务尚未配置（缺少 Supabase 配置）。', false);
     }
@@ -538,12 +565,17 @@
           Authorization: `Bearer ${CFG.supabaseAnonKey}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ p_email: email, p_province_id: provinceId, p_honeypot: honeypot })
+        body: JSON.stringify({
+          p_email: email,
+          p_province_id: provinceId,
+          p_honeypot: honeypot,
+          p_survey_type_id: surveyTypeId
+        })
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
       if (data.status === 'already_active') {
-        setSubscribeMsg('该邮箱已订阅当前省份，无需重复提交。如需更换省份，请选择其他省份后提交确认。', true);
+        setSubscribeMsg(`该邮箱已订阅${surveyType ? surveyType.name : '当前业务'}的当前省份，无需重复提交。如需更换省份，请选择其他省份后提交确认。`, true);
       } else {
         setSubscribeMsg('确认邮件已发送，请到邮箱点击确认链接后生效（24 小时内有效）；未收到请检查垃圾邮件。', true);
       }
@@ -557,6 +589,18 @@
   }
 
   async function init() {
+    $('surveyTypeSelect').addEventListener('change', (e) => {
+      state.selectedSurveyType = Number(e.target.value);
+      $('subSurveyType').value = e.target.value;
+      state.activeMonth = 'all';
+      render();
+    });
+    $('subSurveyType').addEventListener('change', (e) => {
+      state.selectedSurveyType = Number(e.target.value);
+      $('surveyTypeSelect').value = e.target.value;
+      state.activeMonth = 'all';
+      render();
+    });
     $('provinceSelect').addEventListener('change', (e) => {
       state.selectedProvince = Number(e.target.value);
       $('subProvince').value = e.target.value;
@@ -577,7 +621,7 @@
       if (!data && window.APP_DATA_FALLBACK) data = normalize(window.APP_DATA_FALLBACK);
       if (!data) data = await loadFallback();
       state.data = data;
-      populateProvinceSelects();
+      populateSelects();
       render();
     } catch (err) {
       $('status').textContent = '加载失败：' + (err.message || String(err));

@@ -25,9 +25,14 @@ def fetch_data() -> dict:
             "id,name,code,active,sort_order",
             params={"order": "sort_order.asc,id.asc"},
         )
+        survey_types = sb.select(
+            "survey_types",
+            "id,name,code,active,sort_order",
+            params={"order": "sort_order.asc,id.asc"},
+        )
         tasks = sb.select(
             "tasks",
-            "id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
+            "id,survey_type_id,table_no,name,content,period,table_type,unit,exempt,default_city_md,default_province_md,sort_order,active",
             params={"order": "sort_order.asc,id.asc"},
         )
         schedules = sb.select(
@@ -36,6 +41,7 @@ def fetch_data() -> dict:
             params={"order": "province_id.asc,task_id.asc"},
         )
         return {
+            "survey_types": survey_types,
             "provinces": provinces,
             "tasks": tasks,
             "province_schedules": schedules,
