@@ -294,7 +294,7 @@
           <div class="actions"><button id="changePasswordBtn" type="submit">保存新密码</button></div>
           <div id="passwordMsg" class="msg"></div>
         </form>
-        <div class="hint">新密码至少 6 位。修改成功后当前登录状态会自动更新，下次登录请使用新密码。录入员忘记密码时，可由管理员在“账号管理”中重置。</div>
+        <div class="hint">新密码至少 6 位。修改成功后系统会立即退出当前登录，请使用新密码重新登录。录入员忘记密码时，可由管理员在“账号管理”中重置。</div>
       </div>
     </section>
   </div>
@@ -1599,32 +1599,36 @@
       const updateData = await updateResp.json().catch(() => ({}));
       if (!updateResp.ok) throw new Error(updateData.msg || updateData.message || updateData.error_description || '修改密码失败');
       // 立即吊销旧 access token 与登录会话
-      const markResp = await fetch(`${base}/rest/v1/rpc/staff_mark_credentials_changed`, {
-        method: 'POST',
-        headers: authHeaders(token),
-        body: '{}'
-      });
-      const markData = await markResp.json().catch(() => ({}));
-      if (!markResp.ok) throw new Error('密码已修改，但注销旧登录会话失败：' + (markData.message || markData.msg || markResp.status));
-      // 等待跨秒，确保新 JWT 的 iat 不早于吊销时间
-      await new Promise(resolve => setTimeout(resolve, 1100));
-      const reloginResp = await fetch(`${base}/auth/v1/token?grant_type=password`, {
-        method: 'POST',
-        headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: state.email, password: next })
-      });
-      if (reloginResp.ok) {
-        const reloginData = await reloginResp.json();
-        state.token = reloginData.access_token;
-        state.refreshToken = reloginData.refresh_token || '';
-        sessionStorage.setItem('agri_admin_token', state.token);
-        sessionStorage.setItem('agri_admin_refresh_token', state.refreshToken);
-      } else {
-        clearAuth();
-        throw new Error('密码已修改，请重新登录。');
+      let revokeError = '';
+      try {
+        const markResp = await fetch(`${base}/rest/v1/rpc/staff_mark_credentials_changed`, {
+          method: 'POST',
+          headers: authHeaders(token),
+          body: '{}'
+        });
+        if (!markResp.ok) {
+          const markData = await markResp.json().catch(() => ({}));
+          revokeError = markData.message || markData.msg || ('HTTP ' + markResp.status);
+        }
+      } catch (e) {
+        revokeError = e.message || '网络错误';
       }
+      // 无论服务端吊销是否成功，都直接退出本地登录，并注销当前会话
+      try {
+        await fetch(`${base}/auth/v1/logout`, {
+          method: 'POST',
+          headers: authHeaders(token),
+          body: '{}'
+        });
+      } catch (e) {}
+      state.activeTab = 'provinces';
+      clearAuth();
       $('passwordForm').reset();
-      msg('passwordMsg', '密码已修改，旧登录会话已失效，下次登录请使用新密码。', true);
+      if (revokeError) {
+        msg('loginMsg', `密码已修改，但旧登录会话吊销失败（${revokeError}）。已退出登录，请使用新密码重新登录。`, false);
+      } else {
+        msg('loginMsg', '密码已修改，请使用新密码重新登录。', true);
+      }
     } catch (err) {
       msg('passwordMsg', err.message || '修改密码失败', false);
     } finally {
