@@ -188,6 +188,18 @@ class MonitorTests(unittest.TestCase):
         row = {"value": {"failed": 0}, "updated_at": "2026-12-24T04:10:00+00:00"}
         self.assertEqual(evaluate_heartbeat(row, self.now), [])
 
+    def test_reason_key_stable_across_dynamic_age(self):
+        from datetime import datetime, timezone
+        from agri_reminder.monitor import evaluate_heartbeat_details, reason_key_from_findings
+        row1 = {"value": {"finished_at": "2026-12-22T04:00:00+00:00", "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0}}
+        row2 = {"value": {"finished_at": "2026-12-22T01:00:00+00:00", "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0}}
+        f1 = evaluate_heartbeat_details(row1, datetime(2026, 12, 24, 0, 30, tzinfo=timezone.utc))
+        f2 = evaluate_heartbeat_details(row2, datetime(2026, 12, 24, 4, 30, tzinfo=timezone.utc))
+        self.assertNotEqual(f1[0][1], f2[0][1])
+        self.assertEqual(reason_key_from_findings(f1), reason_key_from_findings(f2))
+        missing = evaluate_heartbeat_details(None, self.now)
+        self.assertNotEqual(reason_key_from_findings(f1), reason_key_from_findings(missing))
+
 
 if __name__ == "__main__":
     unittest.main()

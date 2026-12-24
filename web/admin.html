@@ -254,7 +254,7 @@
     <section id="tab-accounts" class="tab-panel hidden">
       <div class="card">
         <h2>账号管理</h2>
-        <div class="hint">只有管理员可见。每个省份可创建一个录入员账号：用户名自动使用该省行政区划代码（如安徽 34、兵团 66），默认密码 123456。录入员只能维护本省任务和任务继承，不能查看订阅者、发送记录或修改业务/省份。可删除录入员账号；删除只移除登录账号，不会删除该省任务数据，之后可重新创建。</div>
+        <div class="hint">只有管理员可见。每个省份可创建一个录入员账号：用户名自动使用该省行政区划代码（如安徽 34、兵团 66），初始密码由管理员创建时设置。录入员只能维护本省任务和任务继承，不能查看订阅者、发送记录或修改业务/省份。管理员可重置录入员密码；删除只移除登录账号，不会删除该省任务数据，之后可重新创建。</div>
         <div class="table-wrap"><table>
           <thead><tr><th>用户名（省代码）</th><th>省份</th><th>角色</th><th>登录邮箱</th><th>创建时间</th><th>操作</th></tr></thead>
           <tbody id="staffBody"></tbody>
@@ -264,11 +264,23 @@
         <h2>创建录入员账号</h2>
         <form id="createClerkForm">
           <div class="field"><label for="clerkProvince">所属省份（用户名 = 省代码）</label><select id="clerkProvince" required></select></div>
-          <div class="field"><label for="clerkDefaultPassword">默认密码</label><input id="clerkDefaultPassword" type="text" value="123456" readonly></div>
+          <div class="field"><label for="clerkInitialPassword">初始密码</label><input id="clerkInitialPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required placeholder="至少6位，建议8位以上"></div>
+          <div class="field"><label for="clerkInitialPassword2">确认初始密码</label><input id="clerkInitialPassword2" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></div>
           <div class="actions"><button id="createClerkBtn" type="submit">创建录入员账号</button></div>
           <div id="accountMsg" class="msg"></div>
         </form>
-        <div class="hint">默认密码固定为 123456；创建后请告知录入员用“省份代码”作为用户名登录，并提醒其首次登录后在“修改密码”中修改。已创建过的省份不可重复创建。</div>
+        <div class="hint">初始密码由管理员设置并告知录入员；创建后录入员用省份代码作为用户名登录，首次登录后可在“修改密码”中自行改密。已创建过的省份不可重复创建。</div>
+      </div>
+      <div class="card" id="resetClerkCard" style="max-width:560px;margin-top:14px">
+        <h2>重置录入员密码</h2>
+        <form id="resetClerkForm">
+          <div class="field"><label for="resetClerkUsername">录入员（用户名 = 省代码）</label><select id="resetClerkUsername" required></select></div>
+          <div class="field"><label for="resetClerkPassword">新密码</label><input id="resetClerkPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required placeholder="至少6位，建议8位以上"></div>
+          <div class="field"><label for="resetClerkPassword2">确认新密码</label><input id="resetClerkPassword2" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></div>
+          <div class="actions"><button id="resetClerkBtn" type="submit">重置录入员密码</button></div>
+          <div id="resetClerkMsg" class="msg"></div>
+        </form>
+        <div class="hint">重置成功后该录入员此前的登录会话会失效，需使用新密码重新登录。管理员账号密码请在“修改密码”中修改。</div>
       </div>
     </section>
 
@@ -282,7 +294,7 @@
           <div class="actions"><button id="changePasswordBtn" type="submit">保存新密码</button></div>
           <div id="passwordMsg" class="msg"></div>
         </form>
-        <div class="hint">新密码至少 6 位。修改成功后当前登录状态会自动更新，下次登录请使用新密码。如果忘记当前密码，可在 Supabase 控制台 Authentication → Users 中重置。</div>
+        <div class="hint">新密码至少 6 位。修改成功后当前登录状态会自动更新，下次登录请使用新密码。录入员忘记密码时，可由管理员在“账号管理”中重置。</div>
       </div>
     </section>
   </div>
@@ -1371,6 +1383,28 @@
     if (btn) btn.disabled = false;
   }
 
+  function renderClerkResetOptions() {
+    const sel = $('resetClerkUsername');
+    if (!sel) return;
+    const prev = sel.value;
+    const clerks = state.staff
+      .filter(r => r.role === 'clerk')
+      .slice()
+      .sort((a, b) => String(a.username || a.province_code || '').localeCompare(String(b.username || b.province_code || '')));
+    const btn = $('resetClerkBtn');
+    if (!clerks.length) {
+      sel.innerHTML = '<option value="">暂无可重置的录入员账号</option>';
+      if (btn) btn.disabled = true;
+      return;
+    }
+    sel.innerHTML = clerks.map(r => {
+      const code = r.username || r.province_code || '';
+      return `<option value="${esc(code)}">${esc(code)} · ${esc(r.province_name || '—')}</option>`;
+    }).join('');
+    if (prev && clerks.some(r => String(r.username || r.province_code || '') === prev)) sel.value = prev;
+    if (btn) btn.disabled = false;
+  }
+
   async function loadStaff() {
     try {
       const rows = await api('/rest/v1/rpc/admin_list_staff', { method: 'POST', body: '{}' });
@@ -1385,19 +1419,30 @@
           <td><span class="tag ${r.role === 'admin' ? 'on' : ''}">${esc(roleText[r.role] || r.role)}</span></td>
           <td>${esc(r.email)}</td>
           <td>${esc(fmt(r.created_at))}</td>
-          <td>${r.role === 'clerk' ? `<button type="button" class="danger small" onclick="deleteClerk('${esc(r.username || r.province_code || '')}')">删除</button>` : '<span class="muted">—</span>'}</td>
+          <td>${r.role === 'clerk' ? `<button type="button" class="secondary small" onclick="prefillResetClerk('${esc(r.username || r.province_code || '')}')">重置密码</button> <button type="button" class="danger small" onclick="deleteClerk('${esc(r.username || r.province_code || '')}')">删除</button>` : '<span class="muted">—</span>'}</td>
         </tr>`).join('') || '<tr><td colspan="6" class="muted">暂无后台账号</td></tr>';
       renderClerkProvinceOptions();
+      renderClerkResetOptions();
     } catch (e) {
       $('staffBody').innerHTML = `<tr><td colspan="6" class="muted">${esc(e.message)}</td></tr>`;
     }
   }
 
+  window.prefillResetClerk = (username) => {
+    const sel = $('resetClerkUsername');
+    if (!sel || !username) return;
+    sel.value = String(username);
+    const card = $('resetClerkCard');
+    if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    msg('resetClerkMsg', '', true);
+    if ($('resetClerkPassword')) $('resetClerkPassword').focus();
+  };
+
   window.deleteClerk = async (username) => {
     if (!username) return;
     const row = state.staff.find(r => r.role === 'clerk' && String(r.username || r.province_code || '') === String(username));
     const label = row ? `用户名 ${username}（${row.province_name || ''}）` : `用户名 ${username}`;
-    if (!window.confirm(`确定删除录入员账号 ${label} 吗？\n删除后该账号将无法登录；该省任务数据会保留，之后可重新创建该省录入员账号（默认密码 123456）。`)) return;
+    if (!window.confirm(`确定删除录入员账号 ${label} 吗？\n删除后该账号将无法登录；该省任务数据会保留，之后可重新创建该省录入员账号并设置初始密码。`)) return;
     try {
       const res = await api('/rest/v1/rpc/admin_delete_clerk', {
         method: 'POST',
@@ -1414,24 +1459,56 @@
     evt.preventDefault();
     const pid = Number($('clerkProvince').value || 0);
     if (!pid) return msg('accountMsg', '请选择要分配录入员账号的省份。', false);
+    const pwd = $('clerkInitialPassword').value;
+    const pwd2 = $('clerkInitialPassword2').value;
+    if (pwd.length < 6 || pwd.length > 72) return msg('accountMsg', '初始密码长度需在 6 到 72 位之间。', false);
+    if (pwd !== pwd2) return msg('accountMsg', '两次输入的初始密码不一致。', false);
     const btn = $('createClerkBtn');
     btn.disabled = true; btn.textContent = '创建中…';
     try {
       const res = await api('/rest/v1/rpc/admin_create_clerk', {
         method: 'POST',
-        body: JSON.stringify({ p_province_id: pid, p_password: '123456' })
+        body: JSON.stringify({ p_province_id: pid, p_password: pwd })
       });
       if (res && res.ok) {
-        msg('accountMsg', `录入员账号已创建：用户名 ${res.username}（${res.province_name}），默认密码 123456。请录入员首次登录后修改密码。`, true);
+        msg('accountMsg', `录入员账号已创建：用户名 ${res.username}（${res.province_name}），初始密码为管理员设置值。请将初始密码告知录入员，并提醒其首次登录后修改密码。`, true);
       } else {
-        msg('accountMsg', '录入员账号已创建，默认密码 123456。', true);
+        msg('accountMsg', '录入员账号已创建，请将初始密码告知录入员。', true);
       }
+      $('clerkInitialPassword').value = '';
+      $('clerkInitialPassword2').value = '';
       await loadStaff();
     } catch (err) {
       msg('accountMsg', err.message || '创建失败', false);
     } finally {
       btn.disabled = false; btn.textContent = '创建录入员账号';
       renderClerkProvinceOptions();
+    }
+  }
+
+  async function resetClerk(evt) {
+    evt.preventDefault();
+    const username = $('resetClerkUsername').value;
+    if (!username) return msg('resetClerkMsg', '请选择要重置密码的录入员账号。', false);
+    const pwd = $('resetClerkPassword').value;
+    const pwd2 = $('resetClerkPassword2').value;
+    if (pwd.length < 6 || pwd.length > 72) return msg('resetClerkMsg', '新密码长度需在 6 到 72 位之间。', false);
+    if (pwd !== pwd2) return msg('resetClerkMsg', '两次输入的新密码不一致。', false);
+    const btn = $('resetClerkBtn');
+    btn.disabled = true; btn.textContent = '重置中…';
+    try {
+      const res = await api('/rest/v1/rpc/admin_reset_clerk_password', {
+        method: 'POST',
+        body: JSON.stringify({ p_username: username, p_password: pwd })
+      });
+      msg('resetClerkMsg', `录入员 ${username}${res && res.province_name ? '（' + res.province_name + '）' : ''} 的密码已重置，旧登录会话已失效，请通知其使用新密码登录。`, true);
+      $('resetClerkPassword').value = '';
+      $('resetClerkPassword2').value = '';
+    } catch (err) {
+      msg('resetClerkMsg', err.message || '重置失败', false);
+    } finally {
+      btn.disabled = false; btn.textContent = '重置录入员密码';
+      renderClerkResetOptions();
     }
   }
 
@@ -1547,6 +1624,7 @@
     $('refreshSubsBtn').addEventListener('click', loadSubscribers);
     $('refreshLogsBtn').addEventListener('click', loadLogs);
     $('createClerkForm').addEventListener('submit', createClerk);
+    $('resetClerkForm').addEventListener('submit', resetClerk);
     $('openPasswordBtn').addEventListener('click', () => switchTab('account'));
     $('passwordForm').addEventListener('submit', changePassword);
     document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));

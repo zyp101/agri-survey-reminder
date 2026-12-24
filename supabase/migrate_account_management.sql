@@ -1,10 +1,11 @@
 -- 统计调查任务提醒 - 账号管理（可重复执行）
 -- 规则：
 -- 1. 管理员：使用邮箱登录，可管理全部省份和业务。
--- 2. 录入员：用户名 = 省份行政区划代码前两位（如安徽省 34、兵团 66），默认密码 123456；
+-- 2. 录入员：用户名 = 省份行政区划代码前两位（如安徽省 34、兵团 66），初始密码由管理员创建时设置；
 --    每个省份最多一个录入员账号，只能新增/修改/删除本省任务和本省任务继承关系；
 --    可查看其他省份任务用于选择继承来源，但不可修改其他省份数据。
 -- 3. 管理员可在后台“账号管理”中按省份一键创建录入员，无需手工操作 auth.users。
+-- 4. 自定义初始密码、重置密码的最终版本见 migrate_clerk_password_reset.sql。
 
 -- ============================================================
 -- 1. 扩展 app_admins：用户名、绑定省份
@@ -183,10 +184,11 @@ end;
 $$;
 
 drop function if exists public.admin_create_clerk(text, text);
+drop function if exists public.admin_create_clerk(bigint, text);
 
 create or replace function public.admin_create_clerk(
   p_province_id bigint,
-  p_password text default '123456'
+  p_password text
 )
 returns jsonb
 language plpgsql
@@ -195,7 +197,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_province_id bigint := p_province_id;
-  v_password text := coalesce(nullif(p_password, ''), '123456');
+  v_password text := coalesce(p_password, '');
   v_province_name text;
   v_region_code text;
   v_username text;
@@ -223,7 +225,7 @@ begin
   end if;
 
   if char_length(v_password) < 6 or char_length(v_password) > 72 then
-    raise exception '密码长度需在 6 到 72 位之间';
+    raise exception '初始密码长度需在 6 到 72 位之间';
   end if;
 
   v_username := v_region_code;

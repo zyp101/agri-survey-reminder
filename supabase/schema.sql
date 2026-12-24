@@ -39,21 +39,6 @@ create table if not exists public.tasks (
     check (default_province_md is null or default_province_md ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
 );
 
-create table if not exists public.province_schedules (
-  province_id bigint not null references public.provinces(id) on delete cascade,
-  task_id bigint not null references public.tasks(id) on delete cascade,
-  city_md text,
-  province_md text,
-  exempt_override boolean,
-  note text not null default '',
-  updated_at timestamptz not null default now(),
-  primary key (province_id, task_id),
-  constraint province_schedules_city_md_check
-    check (city_md is null or city_md ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'),
-  constraint province_schedules_province_md_check
-    check (province_md is null or province_md ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
-);
-
 create table if not exists public.subscribers (
   id bigserial primary key,
   email text not null unique,
@@ -130,11 +115,6 @@ create trigger tasks_set_updated_at
   before update on public.tasks
   for each row execute function public.set_updated_at();
 
-drop trigger if exists province_schedules_set_updated_at on public.province_schedules;
-create trigger province_schedules_set_updated_at
-  before update on public.province_schedules
-  for each row execute function public.set_updated_at();
-
 drop trigger if exists subscribers_set_updated_at on public.subscribers;
 create trigger subscribers_set_updated_at
   before update on public.subscribers
@@ -151,7 +131,6 @@ create trigger send_log_set_updated_at
 
 alter table public.provinces enable row level security;
 alter table public.tasks enable row level security;
-alter table public.province_schedules enable row level security;
 alter table public.subscribers enable row level security;
 alter table public.send_log enable row level security;
 alter table public.app_admins enable row level security;
@@ -184,20 +163,6 @@ create policy "admin manage tasks"
   using (public.is_admin())
   with check (public.is_admin());
 
--- 分省时间：公开可读；管理员全部权限
-drop policy if exists "public read province schedules" on public.province_schedules;
-create policy "public read province schedules"
-  on public.province_schedules for select
-  to anon
-  using (true);
-
-drop policy if exists "admin manage province schedules" on public.province_schedules;
-create policy "admin manage province schedules"
-  on public.province_schedules for all
-  to authenticated
-  using (public.is_admin())
-  with check (public.is_admin());
-
 -- 订阅者：仅管理员可读；匿名写入只通过下方 RPC
 drop policy if exists "admin manage subscribers" on public.subscribers;
 create policy "admin manage subscribers"
@@ -217,8 +182,8 @@ create policy "admin read send log"
 
 -- 表授权
 grant usage on schema public to anon, authenticated, service_role;
-grant select on public.provinces, public.tasks, public.province_schedules to anon, authenticated;
-grant select, insert, update, delete on public.provinces, public.tasks, public.province_schedules, public.subscribers, public.send_log to authenticated;
+grant select on public.provinces, public.tasks to anon, authenticated;
+grant select, insert, update, delete on public.provinces, public.tasks, public.subscribers, public.send_log to authenticated;
 -- service_role 供服务端提醒脚本使用：绕过 RLS 但仍需要表级授权
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
@@ -260,5 +225,3 @@ create index if not exists idx_subscribers_status_province
   on public.subscribers (status, province_id);
 create index if not exists idx_send_log_date_status
   on public.send_log (send_date, status);
-create index if not exists idx_province_schedules_province
-  on public.province_schedules (province_id);

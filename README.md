@@ -3,7 +3,7 @@
 公网展示与邮件提醒系统，完全使用免费额度：
 
 - **GitHub Pages**：任务展示页、管理员后台、退订页；
-- **Supabase**：PostgreSQL 数据库、管理员登录、RLS 权限、Vault 与 pg_net；
+- **Supabase**：PostgreSQL 数据库、管理员登录与 RLS 权限；
 - **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；
 - **Brevo**：免费额度 300 封/天，程序默认将任务提醒限制在 280 封/天以内。
 
@@ -22,7 +22,7 @@
 - 收件邮箱连续失败 5 次会标记为“发送异常（bounced）”，停止继续重试；
 - 发送失败/达到上限延后时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
 - 项目自带心跳监控：每天 08:30、12:30 检查提醒是否正常完成，异常时自动邮件通知管理员；
-- 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），默认密码 123456，每个省份一个账号，只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；管理员可在后台“账号管理”中按省份一键创建录入员账号（`admin_create_clerk` RPC），无需手工操作 `auth.users`。
+- 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），每个省份一个账号，初始密码由管理员创建账号时设置，管理员也可在后台重置录入员密码；录入员只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；管理员可在后台“账号管理”中按省份创建录入员账号（`admin_create_clerk` RPC），无需手工操作 `auth.users`。
 
 ## 目录结构
 
@@ -48,6 +48,8 @@ supabase/
   migrate_audit_fixes.sql # 审计整改：app_meta、角色/RLS、订阅状态字段、日期与继承触发器
   migrate_direct_subscribe.sql # 订阅提交即生效（须最后执行；含原子 upsert 与通用返回）
   migrate_account_management.sql # 后台账号管理 RPC：管理员查看/创建/删除录入员，按省份绑定权限（可重复执行）
+  migrate_clerk_password_reset.sql # 录入员自定义初始密码与管理员重置密码 RPC（可重复执行）
+  migrate_drop_province_schedules.sql # 清理已废弃的分省时间覆盖表（可重复执行）
 web/
   index.html          # 展示 + 分省订阅
   admin.html          # 管理后台
@@ -68,8 +70,10 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
    - `supabase/migrate_task_inheritance.sql`（主任务库与任务继承表）
    - `supabase/migrate_inheritance_same_business.sql`（清理跨业务继承，统一为同业务跨省继承，并添加数据库约束）
    - `supabase/migrate_audit_fixes.sql`（角色、RLS、订阅状态字段、日期与继承循环校验）
-   - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认；必须最后执行）
-   - `supabase/migrate_account_management.sql`（后台查看账号、管理员创建录入员账号 RPC）
+   - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认）
+   - `supabase/migrate_account_management.sql`（后台查看账号、管理员创建/删除录入员账号 RPC）
+   - `supabase/migrate_clerk_password_reset.sql`（录入员创建时自定义初始密码、管理员重置密码 RPC，须在账号管理之后执行）
+   - `supabase/migrate_drop_province_schedules.sql`（清理已废弃的 `province_schedules` 表；新库可跳过）
 3. 在 Authentication → Users 中创建 **管理员** 账号（邮箱 + 密码）；勾选 **Auto Confirm User**，并在 Authentication → Sign In / Up 中关闭公开注册。
 4. 在 SQL Editor 中把管理员邮箱写入 `app_admins`（默认角色 admin）：
 
@@ -77,23 +81,17 @@ tests/test_core.py    # 日期、提醒分类、渲染测试
 insert into public.app_admins(email, role) values ('你的管理员邮箱@example.com', 'admin');
 ```
 
-**推荐**：管理员登录后台 → “账号管理” → 选择省份 → “创建录入员账号”。用户名自动使用该省行政区划代码（如安徽 34、兵团 66），默认密码固定为 `123456`；创建后录入员直接输入省份代码作为用户名登录，首次登录后可在“修改密码”中改密。
+**推荐**：管理员登录后台 → “账号管理” → 选择省份 → 设置初始密码 → “创建录入员账号”。用户名自动使用该省行政区划代码（如安徽 34、兵团 66）；创建后录入员直接输入省份代码作为用户名登录，首次登录后可在“修改密码”中改密；管理员也可在“重置录入员密码”中为录入员设置新密码，重置后旧登录会话失效。
 
 规则：
 - 每个省份最多一个录入员账号；已创建过的省份在列表中标记“已创建”，不能重复创建；
+- 初始密码由管理员创建时设置（6–72 位，建议 8 位以上），系统不再使用固定默认密码；
 - 录入员只能新增、修改、停用、删除本省任务库和本省任务继承关系；可查看其他省份任务用于选择继承来源，但数据库 RLS 会拒绝写入其他省份；
 - 录入员不能管理业务、省份、订阅者、发送记录和账号管理；
 - 录入员账号的登录邮箱由系统内部映射为 `clerk<省代码>@zyp101.github.io`，仅用于 Supabase 登录，不对外发送邮件；
-- 管理员可在“账号管理”列表中点击录入员账号的“删除”按钮移除账号（`admin_delete_clerk` RPC）；删除只清理登录账号和 `app_admins` 记录，不会删除该省任务数据，删除后该省份可重新创建录入员账号。管理员账号不可在页面删除。
+- 管理员可在“账号管理”列表中重置录入员密码或删除录入员账号；删除只清理登录账号和 `app_admins` 记录，不会删除该省任务数据，删除后该省份可重新创建录入员账号。管理员账号不可在页面删除。
 
-5. （可选，仅兼容历史确认流程）将 Brevo API Key 写入 Supabase Vault：
-
-```sql
-select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', '历史确认邮件兼容');
-```
-
-当前订阅为提交即生效，不再发送确认邮件，也不依赖 Vault 中的 `brevo_api_key`。如已存在同名 secret，可用 `vault.update_secret(id, new_secret, name, description)` 更新。
-6. 在 Project Settings → API 中记录：
+5. 在 Project Settings → API 中记录：
    - `Project URL` → `SUPABASE_URL`
    - `anon public` key → `SUPABASE_ANON_KEY`
    - `service_role` key → `SUPABASE_SERVICE_ROLE_KEY`（只放 GitHub Actions Secrets，绝不能放进网页）
@@ -111,7 +109,7 @@ select vault.create_secret('你的 Brevo API Key', 'brevo_api_key', '历史确�
 ## 二、Brevo 配置
 
 1. 注册 Brevo 免费账号并验证发件邮箱（`BREVO_SENDER_EMAIL`）；
-2. 创建 API Key（`BREVO_API_KEY`），同时写入 GitHub Actions Secrets 和 Supabase Vault（`brevo_api_key`）；
+2. 创建 API Key（`BREVO_API_KEY`），写入 GitHub Actions Secrets；
 3. 免费额度为 300 封/天：提醒邮件程序上限 280 封/天，请预留少量余量；如需更高余量，可把 `MAX_DAILY_EMAILS` 调低到 250–270。
 
 ## 三、环境变量
@@ -171,7 +169,7 @@ py -3 -m agri_reminder.monitor --dry-run
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
 - 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
-- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 每天北京时间 08:30、12:30 运行 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一原因只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
+- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 每天北京时间 08:30、12:30 运行 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
 
 在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建一个每日任务：
 
@@ -197,14 +195,15 @@ Token 权限要求：
 - 访问 `https://zyp101.github.io/admin.html`；
 - 用 Supabase Auth 邮箱/密码登录，登录后按角色显示功能：
   - **管理员（admin）**：业务、省份、任务库、任务继承、订阅者、发送记录、账号管理、修改密码；
-  - **录入员（clerk）**：用户名 = 省份代码（如 34），默认密码 123456；只能维护本省任务库与本省任务继承、修改密码；业务和省份只读（用于任务选择），看不到订阅者、发送记录和账号管理；
+  - **录入员（clerk）**：用户名 = 省份代码（如 34），初始密码由管理员创建账号时设置；只能维护本省任务库与本省任务继承、修改密码；业务和省份只读（用于任务选择），看不到订阅者、发送记录和账号管理；
 - **调查业务**：管理员新增/编辑/启停/删除调查业务（如农业调查、农村调查）；
 - **省份管理**：管理员维护全部省份及新疆生产建设兵团，启用/停用/删除；停用业务或省份前会提示受影响的有效订阅者数量；列表“序号”显示行政区划代码前两位（如安徽省 34、新疆生产建设兵团 66），点击“序号”表头可切换升序/降序；
 - **任务库**：先选择省份和业务；有自有任务时显示并可编辑；无自有任务但配置了继承时，直接显示继承来的任务，可直接在本省编辑、启用/停用或删除（首次操作会复制为本省独立任务库并解除继承关系，不影响来源省）；
 - **任务继承**：目标省份 + 目标业务只能继承另一个省份的同一业务（来源业务固定同目标业务），不能继承自己，也不能形成循环继承；下方列表显示已有继承关系，可筛选、编辑或删除；
 - **订阅者**：管理员查看全部订阅状态（含业务列、失败次数、最近发送时间），支持删除订阅记录；`bounced` 表示连续失败已暂停；
 - **发送记录**：管理员查看最近发送日志（含业务列）；
-- **修改密码**：登录后点击顶部“修改密码”。
+- **账号管理**：管理员按省份创建录入员并设置初始密码，可重置录入员密码或删除录入员账号；
+- **修改密码**：登录后点击顶部“修改密码”（录入员忘记密码可由管理员在“账号管理”中重置）。
 
 订阅流程：
 

@@ -35,31 +35,44 @@ def _parse_dt(value: str | None) -> datetime | None:
         return None
 
 
-def evaluate_heartbeat(row: dict | None, now_utc: datetime, stale_hours: float = DEFAULT_STALE_HOURS) -> list[str]:
-    """返回异常原因列表；空列表表示运行正常。"""
-    reasons: list[str] = []
+def evaluate_heartbeat_details(
+    row: dict | None, now_utc: datetime, stale_hours: float = DEFAULT_STALE_HOURS
+) -> list[tuple[str, str]]:
+    """返回 (稳定原因代码, 可读说明) 列表；原因代码用于同日去重，不包含动态数字。"""
+    findings: list[tuple[str, str]] = []
     if not row:
-        return ["尚未记录到任何提醒运行心跳，请检查 cron-job.org 和 GitHub Actions 是否正常触发。"]
+        return [("heartbeat_missing", "尚未记录到任何提醒运行心跳，请检查 cron-job.org 和 GitHub Actions 是否正常触发。")]
 
     value = row.get("value") if isinstance(row.get("value"), dict) else {}
     finished_raw = value.get("finished_at") or row.get("updated_at")
     finished = _parse_dt(finished_raw)
     if finished is None:
-        reasons.append("提醒运行记录缺少有效时间，无法判断是否正常。")
+        findings.append(("heartbeat_time_invalid", "提醒运行记录缺少有效时间，无法判断是否正常。"))
     else:
         age_hours = (now_utc - finished).total_seconds() / 3600
         if age_hours > stale_hours:
-            reasons.append(f"上次提醒运行距今 {age_hours:.1f} 小时，已超过 {stale_hours:g} 小时。")
+            findings.append(("heartbeat_stale", f"上次提醒运行距今 {age_hours:.1f} 小时，已超过 {stale_hours:g} 小时。"))
 
     if int(value.get("failed") or 0) > 0:
-        reasons.append(f"上次提醒有 {int(value.get('failed') or 0)} 封邮件发送失败。")
+        findings.append(("send_failed", f"上次提醒有 {int(value.get('failed') or 0)} 封邮件发送失败。"))
     if int(value.get("log_failed") or 0) > 0:
-        reasons.append(f"上次提醒有 {int(value.get('log_failed') or 0)} 条发送日志写入失败。")
+        findings.append(("log_failed", f"上次提醒有 {int(value.get('log_failed') or 0)} 条发送日志写入失败。"))
     if int(value.get("state_failed") or 0) > 0:
-        reasons.append(f"上次提醒有 {int(value.get('state_failed') or 0)} 次订阅状态更新失败。")
+        findings.append(("state_failed", f"上次提醒有 {int(value.get('state_failed') or 0)} 次订阅状态更新失败。"))
     if int(value.get("deferred") or 0) > 0:
-        reasons.append(f"上次提醒达到每日上限，仍有 {int(value.get('deferred') or 0)} 封延后未发。")
-    return reasons
+        findings.append(("deferred", f"上次提醒达到每日上限，仍有 {int(value.get('deferred') or 0)} 封延后未发。"))
+    return findings
+
+
+def evaluate_heartbeat(row: dict | None, now_utc: datetime, stale_hours: float = DEFAULT_STALE_HOURS) -> list[str]:
+    """返回异常原因文本列表；空列表表示运行正常。"""
+    return [message for _, message in evaluate_heartbeat_details(row, now_utc, stale_hours)]
+
+
+def reason_key_from_findings(findings: list[tuple[str, str]]) -> str:
+    """按稳定的原因类别生成同日去重键，避免心跳小时数变化导致重复告警。"""
+    codes = sorted({code for code, _ in findings})
+    return hashlib.sha256("|".join(codes).encode("utf-8")).hexdigest()[:16]
 
 
 def _alert_email(reasons: list[str], row: dict | None, now_utc: datetime) -> tuple[str, str, str]:
@@ -123,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     row = rows[0] if rows else None
     now_utc = datetime.now(timezone.utc)
-    reasons = evaluate_heartbeat(row, now_utc, stale_hours)
+    findings = evaluate_heartbeat_details(row, now_utc, stale_hours)
+    reasons = [message for _, message in findings]
     result = {
         "ok": not reasons,
         "checked_at": now_utc.isoformat(),
@@ -140,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     date_str = now_utc.astimezone(BEIJING).strftime("%Y-%m-%d")
-    reason_key = hashlib.sha256("|".join(reasons).encode("utf-8")).hexdigest()[:16]
+    reason_key = reason_key_from_findings(findings)
     prev_rows = sb.select(
         "app_meta",
         "key,value",
