@@ -167,11 +167,11 @@ py -3 -m agri_reminder.monitor --dry-run
 
 仓库内 `.github/workflows/daily-reminder.yml`（提醒主任务）和 `.github/workflows/monitor-heartbeat.yml`（心跳监控）：
 
-- 只监听 `workflow_dispatch`（手动/外部触发），不依赖 GitHub 自带的 schedule（自带 cron 可能延迟）；
+- 只监听 `workflow_dispatch`（手动/外部触发），不依赖 GitHub 自带的 schedule（自带 cron 可能延迟）；监控工作流额外保留 GitHub schedule 作为兜底（北京时间 09:35、12:35），与 cron-job.org 的 09:30、12:30 触发互补，重复检查是幂等的；
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
 - 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
-- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
+- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`（并有 09:35、12:35 的 GitHub schedule 兜底），读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
 
 在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建三个每日任务（时区均选 Asia/Shanghai）：
 
