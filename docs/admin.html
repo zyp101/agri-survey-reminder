@@ -678,7 +678,7 @@
         ? `当前任务库有 ${own.length} 条自有任务但均已停用；展示和提醒将继承“${eff.label}”（${eff.count} 条）。下表仍显示自有任务，可重新启用。`
         : `当前任务库有 ${own.length} 条自有任务但均已停用，且未配置有效继承；下表仍显示自有任务，可重新启用。`;
     } else if (eff) {
-      $('taskInheritHint').textContent = `当前任务库暂无自有任务，下表显示继承自“${eff.label}”的任务（${eff.count} 条，只读）。如需修改，请点击“去来源维护”；也可直接在上方新增任务，成为独立任务库。`;
+      $('taskInheritHint').textContent = `当前任务库暂无自有任务，下表显示继承自“${eff.label}”的任务（${eff.count} 条）。可直接在本省编辑、启用/停用或删除；首次操作会把继承任务复制为本省独立任务库并解除继承关系，不会影响来源省。`;
     } else {
       $('taskInheritHint').textContent = '当前任务库暂无自有任务，也未配置有效继承；可在“任务继承”中选择同业务的其他省份作为来源，或直接在上方新增任务。';
     }
@@ -719,7 +719,11 @@
         <td>${esc(t.period || '')}</td>
         <td>${esc(t.default_city_md || '—')} / ${esc(t.default_province_md || '—')}</td>
         <td><span class="tag ${t.exempt ? 'off' : (t.active ? 'on' : 'off')}">${t.exempt ? '免报' : (t.active ? '启用' : '停用')}</span></td>
-        <td><div class="actions"><button type="button" class="secondary small" onclick="openTaskLibrary(${Number(eff.provinceId)}, ${Number(eff.typeId)})">去来源维护</button></div></td>
+        <td><div class="actions">
+          <button type="button" class="secondary small" onclick="editInheritedTask(${Number(t.id)})">编辑</button>
+          <button type="button" class="secondary small" onclick="toggleInheritedTask(${Number(t.id)}, ${t.active ? 'false' : 'true'})">${t.active ? '停用' : '启用'}</button>
+          <button type="button" class="danger small" onclick="deleteInheritedTask(${Number(t.id)})">删除</button>
+        </div></td>
       </tr>`).join('');
         return;
       }
@@ -750,6 +754,117 @@
         : '当前任务库暂无自有任务，也未配置有效继承；可在“任务继承”中选择同业务的其他省份作为来源，或直接在上方新增任务。');
     body.innerHTML = `<tr><td colspan="7" class="muted">${hint}</td></tr>`;
   }
+
+  async function materializeInheritedLibrary(confirmText) {
+    const lib = selectedTaskLibrary();
+    if (!lib.provinceId || !lib.typeId) return { ok: false };
+    if (tasksForPair(lib.provinceId, lib.typeId).length) return { ok: true, detached: false, idMap: new Map() };
+    const eff = resolveEffectiveLibrary(lib.provinceId, lib.typeId);
+    if (!eff || !eff.inherited) return { ok: true, detached: false, idMap: new Map() };
+    const text = confirmText || `将把继承自“${eff.label}”的 ${eff.count} 条任务复制为本省独立任务库并解除继承关系，不影响来源省。是否继续？`;
+    if (!window.confirm(text)) return { ok: false, cancelled: true };
+    const rows = eff.tasks.map(t => ({
+      province_id: lib.provinceId,
+      survey_type_id: lib.typeId,
+      table_no: t.table_no || '',
+      name: t.name || '',
+      content: t.content || '',
+      period: t.period || '',
+      table_type: t.table_type || '',
+      unit: t.unit || '',
+      exempt: Boolean(t.exempt),
+      default_city_md: t.default_city_md || null,
+      default_province_md: t.default_province_md || null,
+      sort_order: Number(t.sort_order || 100),
+      active: true
+    }));
+    const created = await api('/rest/v1/tasks', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(rows)
+    });
+    if (!Array.isArray(created) || created.length !== rows.length) throw new Error('复制继承任务失败，请重试。');
+    const keyOf = (t) => [t.table_no || '', t.name || '', t.period || '', t.table_type || '', t.unit || '', t.default_city_md || '', t.default_province_md || '', Number(t.sort_order || 100)].join('\u0001');
+    const clonePools = new Map();
+    created.forEach(row => {
+      const k = keyOf(row);
+      if (!clonePools.has(k)) clonePools.set(k, []);
+      clonePools.get(k).push(Number(row.id));
+    });
+    const idMap = new Map();
+    eff.tasks.forEach((t, idx) => {
+      const pool = clonePools.get(keyOf(t));
+      idMap.set(Number(t.id), pool && pool.length ? pool.shift() : Number(created[idx].id));
+    });
+
+    const oldSchedules = state.schedules.filter(s => Number(s.province_id) === Number(lib.provinceId) && idMap.has(Number(s.task_id)));
+    if (oldSchedules.length) {
+      const migrated = oldSchedules.map(s => ({
+        province_id: lib.provinceId,
+        task_id: idMap.get(Number(s.task_id)),
+        city_md: s.city_md || null,
+        province_md: s.province_md || null,
+        exempt_override: s.exempt_override,
+        note: s.note || ''
+      }));
+      await api('/rest/v1/province_schedules', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(migrated)
+      });
+      const oldIds = oldSchedules.map(s => Number(s.task_id));
+      await api(`/rest/v1/province_schedules?province_id=eq.${lib.provinceId}&task_id=in.(${oldIds.join(',')})`, { method: 'DELETE' });
+    }
+
+    await api(`/rest/v1/task_inheritance?province_id=eq.${lib.provinceId}&survey_type_id=eq.${lib.typeId}`, { method: 'DELETE' });
+    await loadBaseData();
+    return { ok: true, detached: true, idMap };
+  }
+
+  async function materializeForTask(id, actionLabel) {
+    const lib = selectedTaskLibrary();
+    const own = tasksForPair(lib.provinceId, lib.typeId);
+    if (own.length) return { ok: true, taskId: Number(id), detached: false };
+    const eff = resolveEffectiveLibrary(lib.provinceId, lib.typeId);
+    if (!eff || !eff.inherited) return { ok: true, taskId: Number(id), detached: false };
+    const actionText = actionLabel === 'edit' ? '编辑' : (actionLabel === 'toggle' ? '启用/停用' : '删除');
+    const confirmText = `继承任务来自“${eff.label}”（共 ${eff.count} 条）。在本省${actionText}该任务前，将把继承任务复制为本省独立任务库并解除继承关系，不影响来源省。是否继续？`;
+    const res = await materializeInheritedLibrary(confirmText);
+    if (!res.ok) return res;
+    return { ok: true, taskId: res.detached ? Number(res.idMap.get(Number(id))) : Number(id), detached: res.detached };
+  }
+
+  window.editInheritedTask = async (id) => {
+    try {
+      const r = await materializeForTask(id, 'edit');
+      if (!r.ok) return;
+      editTask(r.taskId);
+      if (r.detached) msg('taskMsg', '已将继承任务复制为本省独立任务库，可继续编辑后保存。', true);
+    } catch (e) { msg('taskMsg', e.message, false); }
+  };
+
+  window.toggleInheritedTask = async (id, active) => {
+    try {
+      const r = await materializeForTask(id, 'toggle');
+      if (!r.ok) return;
+      await api(`/rest/v1/tasks?id=eq.${r.taskId}`, { method: 'PATCH', body: JSON.stringify({ active }) });
+      await loadBaseData();
+      msg('taskMsg', r.detached ? `已将继承任务复制为本省独立任务库，并${active ? '启用' : '停用'}该任务。` : (active ? '任务已启用。' : '任务已停用。'), true);
+    } catch (e) { msg('taskMsg', e.message, false); }
+  };
+
+  window.deleteInheritedTask = async (id) => {
+    try {
+      const r = await materializeForTask(id, 'delete');
+      if (!r.ok) return;
+      const t = state.tasks.find(x => Number(x.id) === Number(r.taskId));
+      if (!t) throw new Error('未找到本省任务');
+      if (!r.detached && !window.confirm(`确定删除任务“${t.name}”吗？该操作不可恢复，该任务的分省时间覆盖也会一并删除。`)) return;
+      await api(`/rest/v1/tasks?id=eq.${r.taskId}`, { method: 'DELETE' });
+      await loadBaseData();
+      msg('taskMsg', r.detached ? '已将继承任务复制为本省独立任务库并删除该任务，其余任务归本省独立维护。' : '任务已删除。', true);
+    } catch (e) { msg('taskMsg', e.message, false); }
+  };
 
   window.editTask = (id) => {
     const t = state.tasks.find(x => Number(x.id) === Number(id));
