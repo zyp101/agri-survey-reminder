@@ -109,7 +109,7 @@
           </div>
           <div id="typeMsg" class="msg"></div>
         </form>
-        <div class="hint">业务用于区分不同的统计调查任务体系。系统只维护“安徽省 · 农业调查”一套主任务库；新增业务后，可在“任务继承”中设置继承的主任务库。</div>
+        <div class="hint">业务用于区分不同的统计调查任务体系。系统默认保留“安徽省 · 农业调查”主任务库；其他省份和业务既可在“任务库”中单独维护任务，也可在“任务继承”中继承任意其他任务库。</div>
       </div>
       <div class="card">
         <div class="split"><h2>业务列表</h2><span class="muted" id="typeCount"></span></div>
@@ -149,7 +149,18 @@
 
     <section id="tab-tasks" class="tab-panel hidden">
       <div class="card">
-        <h2>新增 / 编辑任务（安徽省农业调查任务库）</h2>
+        <div class="split">
+          <h2>任务库维护</h2>
+          <div class="actions">
+            <select id="taskProvince" style="min-width:180px" title="选择任务库所属省份"></select>
+            <select id="taskType" style="min-width:150px" title="选择任务库所属业务"></select>
+          </div>
+        </div>
+        <div class="hint">先选择省份和业务，再查看或维护该任务库。当前为“<strong id="taskLibLabel">—</strong>”；其他省份和业务可在“任务继承”中继承任意其他任务库。</div>
+        <div id="taskMsg" class="msg"></div>
+      </div>
+      <div class="card">
+        <h2>新增 / 编辑任务（<span id="taskFormLibLabel">—</span>）</h2>
         <form id="taskForm">
           <input id="taskEditId" type="hidden">
           <div class="row">
@@ -170,15 +181,15 @@
             <button type="submit">保存任务</button>
             <button type="button" class="secondary" id="taskResetBtn">清空表单</button>
           </div>
-          <div id="taskMsg" class="msg"></div>
         </form>
-        <div class="hint">日期只填月日（如 <code>07-20</code>），不要填年份；每年自动循环。提醒截止日默认优先取市县时间，市县为空时取省级时间。</div>
+        <div class="hint">任务保存到上方选中的“省份 + 业务”任务库。日期只填月日（如 <code>07-20</code>），不要填年份；每年自动循环。提醒截止日默认优先取市县时间，市县为空时取省级时间。</div>
       </div>
       <div class="card">
         <div class="split">
-          <h2>安徽省农业调查任务库</h2>
+          <h2><span id="taskListLabel">任务库</span></h2>
           <div class="actions"><input id="taskSearch" placeholder="搜索表号/任务名称" style="width:220px"><span class="muted" id="taskCount"></span></div>
         </div>
+        <div class="hint" id="taskInheritHint"></div>
         <div class="table-wrap"><table>
           <thead><tr><th>ID</th><th>表号</th><th>任务名称</th><th>期别</th><th>市县 / 省级默认</th><th>状态</th><th>操作</th></tr></thead>
           <tbody id="taskBody"></tbody>
@@ -192,10 +203,14 @@
           <h2>任务继承设置</h2>
           <div class="actions"><button type="button" id="saveInheritanceBtn">保存继承设置</button></div>
         </div>
-        <div class="hint" id="inheritanceHint">系统只维护“安徽省 · 农业调查”主任务库。其他省份和业务可以选择继承某个“省份 + 业务”的任务库；选择“不继承”保存后即取消该行继承。存在继承关系时，任务内容、默认时间跟随来源任务库，分省时间仍按本省覆盖设置生效。</div>
+        <div class="hint" id="inheritanceHint">每一个“目标省份 × 目标业务”都可以选择继承任意其他“省份 × 业务”的任务库；唯一限制是不能自己继承自己。其他组合之间可以互相继承，存在多级继承时系统自动沿继承链查找，并防止循环继承。选择“不继承”保存后即取消该行继承。</div>
+        <div class="row" style="margin-top:10px">
+          <div class="field"><label for="inheritFilterProvince">目标省份</label><select id="inheritFilterProvince"></select></div>
+          <div class="field"><label for="inheritFilterType">目标业务</label><select id="inheritFilterType"></select></div>
+        </div>
         <div id="inheritanceMsg" class="msg"></div>
         <div class="table-wrap" style="margin-top:10px"><table>
-          <thead><tr><th>省份</th><th>业务</th><th>继承来源（任务库）</th><th>状态</th></tr></thead>
+          <thead><tr><th>目标省份</th><th>目标业务</th><th>来源省份</th><th>来源业务</th><th>状态</th></tr></thead>
           <tbody id="inheritanceBody"></tbody>
         </table></div>
       </div>
@@ -212,7 +227,7 @@
             <button type="button" class="danger" id="clearSchedulesBtn">清除本省覆盖</button>
           </div>
         </div>
-        <div class="hint">任务来自“安徽省 · 农业调查”主任务库；留空表示沿用任务库默认时间；“免报覆盖”选“继承”表示沿用任务库。修改后保存即可，页面和邮件按该省时间生效。</div>
+        <div class="hint">任务列表显示该省在当前继承配置下各业务适用的任务（自动按继承关系合并去重）；留空表示沿用任务库默认时间；“免报覆盖”选“继承”表示沿用任务库。修改后保存即可，页面和邮件按该省时间生效。</div>
         <div id="scheduleMsg" class="msg"></div>
         <div class="table-wrap" style="margin-top:10px"><table>
           <thead><tr><th>表号</th><th>任务名称</th><th>默认市县 / 省级</th><th>市县覆盖</th><th>省级覆盖</th><th>免报覆盖</th><th>备注</th></tr></thead>
@@ -363,7 +378,9 @@
     state.schedules = schedules || [];
     renderTypes();
     renderProvinces();
+    renderTaskLibrarySelects();
     renderTasks();
+    renderInheritanceFilters();
     renderInheritance();
     renderScheduleProvinceSelect();
     if (!state.surveyTypes.length && !state.tasks.length) {
@@ -380,6 +397,64 @@
     const province = state.provinces.find(p => p.code === 'AH') || state.provinces.find(p => p.name === '安徽省');
     const type = state.surveyTypes.find(t => t.code === 'NY') || state.surveyTypes.find(t => t.name === '农业调查');
     return { provinceId: province ? Number(province.id) : null, typeId: type ? Number(type.id) : null };
+  }
+
+  function tasksForPair(provinceId, typeId) {
+    return state.tasks.filter(t => Number(t.province_id) === Number(provinceId) && Number(t.survey_type_id) === Number(typeId));
+  }
+
+  function activeTasksForPair(provinceId, typeId) {
+    return tasksForPair(provinceId, typeId).filter(t => t.active !== false);
+  }
+
+  function resolveEffectiveLibrary(provinceId, typeId) {
+    const startProvince = Number(provinceId);
+    const startType = Number(typeId);
+    let currentProvince = startProvince;
+    let currentType = startType;
+    const seen = new Set();
+    while (!seen.has(`${currentProvince}:${currentType}`)) {
+      seen.add(`${currentProvince}:${currentType}`);
+      const own = activeTasksForPair(currentProvince, currentType);
+      if (own.length) {
+        return {
+          tasks: own,
+          count: own.length,
+          provinceId: currentProvince,
+          typeId: currentType,
+          label: `${provinceName(currentProvince) || currentProvince} · ${typeName(currentType) || currentType}`,
+          inherited: !(currentProvince === startProvince && currentType === startType)
+        };
+      }
+      const link = state.inheritance.find(x => Number(x.province_id) === currentProvince && Number(x.survey_type_id) === currentType);
+      if (!link) break;
+      currentProvince = Number(link.source_province_id);
+      currentType = Number(link.source_survey_type_id);
+    }
+    return null;
+  }
+
+  function selectedTaskLibrary() {
+    return {
+      provinceId: Number($('taskProvince').value || 0) || null,
+      typeId: Number($('taskType').value || 0) || null
+    };
+  }
+
+  function renderTaskLibrarySelects() {
+    const pSel = $('taskProvince');
+    const tSel = $('taskType');
+    const prevP = pSel.value;
+    const prevT = tSel.value;
+    pSel.innerHTML = state.provinces.map(p => `<option value="${Number(p.id)}">${esc(p.name)}${p.active ? '' : '（停用）'}</option>`).join('');
+    tSel.innerHTML = state.surveyTypes.map(t => `<option value="${Number(t.id)}">${esc(t.name)}${t.active ? '' : '（停用）'}</option>`).join('');
+    const m = masterIds();
+    if (prevP && state.provinces.some(p => String(p.id) === prevP)) pSel.value = prevP;
+    else if (m.provinceId && state.provinces.some(p => Number(p.id) === m.provinceId)) pSel.value = String(m.provinceId);
+    else if (state.provinces.length) pSel.value = String(state.provinces[0].id);
+    if (prevT && state.surveyTypes.some(t => String(t.id) === prevT)) tSel.value = prevT;
+    else if (m.typeId && state.surveyTypes.some(t => Number(t.id) === m.typeId)) tSel.value = String(m.typeId);
+    else if (state.surveyTypes.length) tSel.value = String(state.surveyTypes[0].id);
   }
 
   function renderTypes() {
@@ -543,13 +618,47 @@
     } catch (e) { msg('provinceMsg', e.message, false); }
   }
 
+  function updateTaskLibraryLabels() {
+    const lib = selectedTaskLibrary();
+    const label = `${provinceName(lib.provinceId) || '未选择省份'} · ${typeName(lib.typeId) || '未选择业务'}`;
+    $('taskLibLabel').textContent = label;
+    $('taskFormLibLabel').textContent = label;
+    $('taskListLabel').textContent = label + ' 任务库';
+    if (!lib.provinceId || !lib.typeId) {
+      $('taskInheritHint').textContent = '请先选择省份和业务。';
+      return;
+    }
+    const own = tasksForPair(lib.provinceId, lib.typeId);
+    const activeOwn = activeTasksForPair(lib.provinceId, lib.typeId);
+    const eff = resolveEffectiveLibrary(lib.provinceId, lib.typeId);
+    if (activeOwn.length) {
+      $('taskInheritHint').textContent = `当前任务库有启用中的自有任务 ${activeOwn.length} 条，展示和提醒优先使用本库任务。`;
+    } else if (own.length && !activeOwn.length) {
+      $('taskInheritHint').textContent = eff
+        ? `当前任务库有 ${own.length} 条自有任务但均已停用；展示和提醒将继承“${eff.label}”（${eff.count} 条）。`
+        : `当前任务库有 ${own.length} 条自有任务但均已停用，且未配置有效继承。`;
+    } else if (eff) {
+      $('taskInheritHint').textContent = `当前任务库暂无自有任务，展示和提醒将继承“${eff.label}”（${eff.count} 条）。可直接在上方新增任务，使其成为独立任务库。`;
+    } else {
+      $('taskInheritHint').textContent = '当前任务库暂无自有任务，也未配置有效继承；可在“任务继承”中选择来源，或直接在上方新增任务。';
+    }
+  }
+
   function renderTasks() {
     const q = ($('taskSearch').value || '').trim().toLowerCase();
-    const m = masterIds();
-    const masterTasks = state.tasks.filter(t => (!m.provinceId || Number(t.province_id) === m.provinceId) && (!m.typeId || Number(t.survey_type_id) === m.typeId));
-    const list = masterTasks.filter(t => !q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q));
-    $('taskCount').textContent = `显示 ${list.length} / ${masterTasks.length} 条`;
-    $('taskBody').innerHTML = list.map(t => `
+    const lib = selectedTaskLibrary();
+    updateTaskLibraryLabels();
+    const body = $('taskBody');
+    if (!lib.provinceId || !lib.typeId) {
+      $('taskCount').textContent = '显示 0 / 0 条';
+      body.innerHTML = '<tr><td colspan="7" class="muted">请先选择省份和业务</td></tr>';
+      return;
+    }
+    const ownTasks = tasksForPair(lib.provinceId, lib.typeId);
+    const list = ownTasks.filter(t => !q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q));
+    $('taskCount').textContent = `显示 ${list.length} / ${ownTasks.length} 条`;
+    if (list.length) {
+      body.innerHTML = list.map(t => `
       <tr>
         <td>${esc(t.id)}</td>
         <td>${esc(t.table_no || '')}</td>
@@ -562,13 +671,27 @@
           <button type="button" class="secondary small" onclick="toggleTask(${Number(t.id)}, ${t.active ? 'false' : 'true'})">${t.active ? '停用' : '启用'}</button>
           <button type="button" class="danger small" onclick="deleteTask(${Number(t.id)})">删除</button>
         </div></td>
-      </tr>`).join('') || '<tr><td colspan="7" class="muted">当前筛选条件下暂无任务</td></tr>';
+      </tr>`).join('');
+      return;
+    }
+    if (q) {
+      body.innerHTML = '<tr><td colspan="7" class="muted">当前筛选条件下暂无任务</td></tr>';
+      return;
+    }
+    const eff = resolveEffectiveLibrary(lib.provinceId, lib.typeId);
+    const hint = eff
+      ? `当前任务库暂无自有任务；展示和提醒将继承“${esc(eff.label)}”（${eff.count} 条）。可直接在上方新增任务。`
+      : '当前任务库暂无自有任务，也未配置有效继承；可在“任务继承”中选择来源，或直接在上方新增任务。';
+    body.innerHTML = `<tr><td colspan="7" class="muted">${hint}</td></tr>`;
   }
 
   window.editTask = (id) => {
     const t = state.tasks.find(x => Number(x.id) === Number(id));
     if (!t) return;
     state.editingTaskId = Number(t.id);
+    $('taskProvince').value = String(t.province_id);
+    $('taskType').value = String(t.survey_type_id);
+    updateTaskLibraryLabels();
     $('taskEditId').value = t.id;
     $('taskTableNo').value = t.table_no || '';
     $('taskName').value = t.name || '';
@@ -623,16 +746,21 @@
     return day <= maxDay;
   }
 
+  function onTaskLibraryChange() {
+    if (state.editingTaskId) resetTaskForm();
+    renderTasks();
+  }
+
   async function saveTask(evt) {
     evt.preventDefault();
     const cityMd = $('taskCityMd').value.trim() || null;
     const provinceMd = $('taskProvinceMd').value.trim() || null;
     if (!validMd(cityMd) || !validMd(provinceMd)) return msg('taskMsg', '日期格式应为 MM-DD，例如 07-20。', false);
-    const m = masterIds();
-    if (!m.provinceId || !m.typeId) return msg('taskMsg', '缺少“安徽省 · 农业调查”主任务库配置，请先检查省份和业务数据。', false);
+    const lib = selectedTaskLibrary();
+    if (!lib.provinceId || !lib.typeId) return msg('taskMsg', '请先在上方选择任务库所属的省份和业务。', false);
     const payload = {
-      province_id: m.provinceId,
-      survey_type_id: m.typeId,
+      province_id: lib.provinceId,
+      survey_type_id: lib.typeId,
       table_no: $('taskTableNo').value.trim(),
       name: $('taskName').value.trim(),
       content: $('taskContent').value.trim(),
@@ -674,8 +802,12 @@
     const pid = Number($('scheduleProvince').value);
     const body = $('scheduleBody');
     if (!pid) { body.innerHTML = '<tr><td colspan="7" class="muted">请先选择省份</td></tr>'; return; }
-    const m = masterIds();
-    const list = state.tasks.filter(t => (!m.provinceId || Number(t.province_id) === m.provinceId) && (!m.typeId || Number(t.survey_type_id) === m.typeId));
+    const map = new Map();
+    state.surveyTypes.forEach(t => {
+      const eff = resolveEffectiveLibrary(pid, Number(t.id));
+      if (eff) eff.tasks.forEach(task => map.set(Number(task.id), task));
+    });
+    const list = Array.from(map.values()).sort((a, b) => (Number(a.sort_order) || 100) - (Number(b.sort_order) || 100) || Number(a.id) - Number(b.id));
     body.innerHTML = list.map(t => {
       const s = scheduleFor(pid, t.id) || {};
       const exemptVal = s.exempt_override === true ? 'true' : (s.exempt_override === false ? 'false' : '');
@@ -688,7 +820,7 @@
         <td><select class="sched-exempt" style="min-width:84px"><option value="" ${exemptVal === '' ? 'selected' : ''}>继承</option><option value="true" ${exemptVal === 'true' ? 'selected' : ''}>是</option><option value="false" ${exemptVal === 'false' ? 'selected' : ''}>否</option></select></td>
         <td><input class="sched-note" value="${esc(s.note || '')}" placeholder="备注" style="min-width:140px"></td>
       </tr>`;
-    }).join('') || '<tr><td colspan="7" class="muted">主任务库暂无任务</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">该省当前继承配置下暂无适用任务</td></tr>';
   }
 
   async function clearSchedules() {
@@ -756,47 +888,90 @@
     return p ? p.name : '';
   }
 
-  function taskLibraries() {
-    const map = new Map();
-    state.tasks.forEach(t => {
-      const key = `${Number(t.province_id)}:${Number(t.survey_type_id)}`;
-      map.set(key, (map.get(key) || 0) + 1);
-    });
-    return Array.from(map.entries()).map(([key, count]) => {
-      const [provinceId, typeId] = key.split(':').map(Number);
-      return { key, provinceId, typeId, count, label: `${provinceName(provinceId)} · ${typeName(typeId)}` };
-    });
+  function renderInheritanceFilters() {
+    const pSel = $('inheritFilterProvince');
+    const tSel = $('inheritFilterType');
+    const prevP = pSel.value;
+    const prevT = tSel.value;
+    pSel.innerHTML = '<option value="">全部省份</option>' + state.provinces.map(p => `<option value="${Number(p.id)}">${esc(p.name)}${p.active ? '' : '（停用）'}</option>`).join('');
+    tSel.innerHTML = '<option value="">全部业务</option>' + state.surveyTypes.map(t => `<option value="${Number(t.id)}">${esc(t.name)}${t.active ? '' : '（停用）'}</option>`).join('');
+    if (prevP && state.provinces.some(p => String(p.id) === prevP)) pSel.value = prevP;
+    if (prevT && state.surveyTypes.some(t => String(t.id) === prevT)) tSel.value = prevT;
+  }
+
+  function savedInheritStatus(pid, tid, cur) {
+    const own = tasksForPair(pid, tid);
+    const activeOwn = activeTasksForPair(pid, tid);
+    if (activeOwn.length) return `<span class="tag on">自有任务 ${activeOwn.length} 条（优先使用）</span>`;
+    if (own.length && !activeOwn.length) return '<span class="tag off">自有任务均已停用（当前按继承生效）</span>';
+    if (!cur) return '<span class="tag">未继承</span>';
+    const eff = resolveEffectiveLibrary(pid, tid);
+    if (eff) return `<span class="tag on">生效：${esc(eff.label)}（${eff.count} 条）</span>`;
+    return '<span class="tag off">来源暂无任务</span>';
   }
 
   function renderInheritance() {
-    const m = masterIds();
-    const libraries = taskLibraries();
-    const libraryKeys = new Set(libraries.map(l => l.key));
-    const masterLib = libraries.find(l => l.provinceId === m.provinceId && l.typeId === m.typeId);
-    $('inheritanceHint').textContent = masterLib
-      ? `当前主任务库：${provinceName(masterLib.provinceId)} · ${typeName(masterLib.typeId)}（${masterLib.count} 条任务）。其他省份和业务可以选择继承某个“省份 + 业务”的任务库；选择“不继承”保存后即取消该行继承。`
-      : '当前没有可用任务库，请先在“任务库”中维护“安徽省 · 农业调查”任务。';
+    const fp = $('inheritFilterProvince').value;
+    const ft = $('inheritFilterType').value;
     const map = new Map(state.inheritance.map(x => [`${Number(x.province_id)}:${Number(x.survey_type_id)}`, x]));
     const rows = [];
     state.surveyTypes.forEach(t => {
+      if (ft && String(t.id) !== ft) return;
       state.provinces.forEach(p => {
-        if (Number(p.id) === m.provinceId && Number(t.id) === m.typeId) return;
-        const key = `${Number(p.id)}:${Number(t.id)}`;
+        if (fp && String(p.id) !== fp) return;
+        const pid = Number(p.id);
+        const tid = Number(t.id);
+        const key = `${pid}:${tid}`;
         const cur = map.get(key);
-        const curKey = cur ? `${Number(cur.source_province_id)}:${Number(cur.source_survey_type_id)}` : '';
-        const options = ['<option value="">不继承（暂无任务）</option>'].concat(
-          libraries.filter(l => l.key !== key).map(l => `<option value="${l.key}" ${l.key === curKey ? 'selected' : ''}>${esc(l.label)}（${l.count} 条）</option>`)
+        const curProv = cur ? Number(cur.source_province_id) : 0;
+        const curType = cur ? Number(cur.source_survey_type_id) : 0;
+        const provOptions = ['<option value="">不继承（暂无任务）</option>'].concat(
+          state.provinces.map(sp => `<option value="${Number(sp.id)}" ${Number(sp.id) === curProv ? 'selected' : ''}>${esc(sp.name)}${sp.active ? '' : '（停用）'}</option>`)
         ).join('');
-        rows.push(`<tr data-province-id="${Number(p.id)}" data-type-id="${Number(t.id)}">
+        const typeOptions = curProv
+          ? state.surveyTypes
+            .filter(st => !(Number(st.id) === tid && curProv === pid))
+            .map(st => `<option value="${Number(st.id)}" ${Number(st.id) === curType ? 'selected' : ''}>${esc(st.name)}${st.active ? '' : '（停用）'}</option>`)
+            .join('')
+          : '';
+        rows.push(`<tr data-province-id="${pid}" data-type-id="${tid}">
           <td>${esc(p.name)}${p.active ? '' : '（停用）'}</td>
           <td>${esc(t.name)}${t.active ? '' : '（停用）'}</td>
-          <td><select class="inherit-select" style="min-width:230px">${options}</select></td>
-          <td>${cur && libraryKeys.has(curKey) ? '<span class="tag on">已继承</span>' : (cur ? '<span class="tag off">来源无任务</span>' : '<span class="tag">未继承</span>')}</td>
+          <td><select class="inherit-source-province" onchange="updateInheritSourceTypes(this)" style="min-width:150px">${provOptions}</select></td>
+          <td><select class="inherit-source-type" onchange="markInheritRowPending(this)" style="min-width:130px" ${curProv ? '' : 'disabled'}>${typeOptions}</select></td>
+          <td class="inherit-status">${savedInheritStatus(pid, tid, cur)}</td>
         </tr>`);
       });
     });
-    $('inheritanceBody').innerHTML = rows.join('') || '<tr><td colspan="4" class="muted">没有需要设置的省份或业务</td></tr>';
+    $('inheritanceBody').innerHTML = rows.join('') || '<tr><td colspan="5" class="muted">当前筛选条件下没有需要设置的省份或业务</td></tr>';
   }
+
+  window.updateInheritSourceTypes = (sel) => {
+    const tr = sel.closest('tr');
+    if (!tr) return;
+    const pid = Number(tr.dataset.provinceId);
+    const tid = Number(tr.dataset.typeId);
+    const sp = Number(sel.value || 0);
+    const typeSel = tr.querySelector('.inherit-source-type');
+    const prev = typeSel.value;
+    const candidates = state.surveyTypes.filter(st => !(Number(st.id) === tid && sp === pid));
+    if (!sp) {
+      typeSel.innerHTML = '';
+      typeSel.disabled = true;
+    } else {
+      typeSel.disabled = false;
+      typeSel.innerHTML = candidates.map(st => `<option value="${Number(st.id)}">${esc(st.name)}${st.active ? '' : '（停用）'}</option>`).join('');
+      if (prev && candidates.some(st => String(st.id) === prev)) typeSel.value = prev;
+    }
+    const status = tr.querySelector('.inherit-status');
+    if (status) status.innerHTML = '<span class="tag">待保存</span>';
+  };
+
+  window.markInheritRowPending = (sel) => {
+    const tr = sel.closest('tr');
+    const status = tr && tr.querySelector('.inherit-status');
+    if (status) status.innerHTML = '<span class="tag">待保存</span>';
+  };
 
   async function saveInheritance() {
     try {
@@ -805,14 +980,20 @@
       document.querySelectorAll('#inheritanceBody tr[data-province-id]').forEach(tr => {
         const pid = Number(tr.dataset.provinceId);
         const tid = Number(tr.dataset.typeId);
-        const val = tr.querySelector('.inherit-select').value;
+        const spRaw = tr.querySelector('.inherit-source-province').value;
         const existing = state.inheritance.find(x => Number(x.province_id) === pid && Number(x.survey_type_id) === tid);
-        if (!val) {
+        if (!spRaw) {
           if (existing) deletes.push([pid, tid]);
           return;
         }
-        const [sourceProvinceId, sourceTypeId] = val.split(':').map(Number);
-        if (sourceProvinceId === pid && sourceTypeId === tid) return;
+        const sourceProvinceId = Number(spRaw);
+        const sourceTypeId = Number(tr.querySelector('.inherit-source-type').value || 0);
+        if (!sourceTypeId) {
+          throw new Error(`请为“${provinceName(pid)} · ${typeName(tid)}”选择来源业务，或改为“不继承”。`);
+        }
+        if (sourceProvinceId === pid && sourceTypeId === tid) {
+          throw new Error('不能自己继承自己，请重新选择来源省份或来源业务。');
+        }
         rows.push({
           province_id: pid,
           survey_type_id: tid,
@@ -965,7 +1146,11 @@
     $('taskForm').addEventListener('submit', saveTask);
     $('taskResetBtn').addEventListener('click', resetTaskForm);
     $('taskSearch').addEventListener('input', renderTasks);
+    $('taskProvince').addEventListener('change', onTaskLibraryChange);
+    $('taskType').addEventListener('change', onTaskLibraryChange);
     $('saveInheritanceBtn').addEventListener('click', saveInheritance);
+    $('inheritFilterProvince').addEventListener('change', renderInheritance);
+    $('inheritFilterType').addEventListener('change', renderInheritance);
     $('scheduleProvince').addEventListener('change', renderScheduleTable);
     $('fillDefaultsBtn').addEventListener('click', fillDefaults);
     $('saveSchedulesBtn').addEventListener('click', saveSchedules);
