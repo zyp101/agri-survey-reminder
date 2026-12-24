@@ -1301,26 +1301,8 @@
   ],
   "task_inheritance": [
     {
-      "province_id": 1,
-      "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 2
-    },
-    {
-      "province_id": 1,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 3,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 3,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1331,20 +1313,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 4,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 5,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 5,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1355,20 +1325,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 6,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 7,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 7,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1379,20 +1337,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 8,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 9,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 9,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1403,20 +1349,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 10,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 11,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 11,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1427,20 +1361,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 12,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 13,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 13,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1451,20 +1373,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 14,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 15,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 15,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1475,20 +1385,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 16,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 17,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 17,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1499,20 +1397,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 18,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 19,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 19,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1523,20 +1409,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 20,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 21,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 21,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1547,20 +1421,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 22,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 23,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 23,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1571,20 +1433,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 24,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 25,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 25,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1595,20 +1445,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 26,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 27,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 27,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1619,20 +1457,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 28,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 29,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 29,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1643,20 +1469,8 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 30,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 31,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 31,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     },
@@ -1667,24 +1481,12 @@
       "source_survey_type_id": 1
     },
     {
-      "province_id": 32,
-      "survey_type_id": 2,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
       "province_id": 33,
       "survey_type_id": 1,
-      "source_province_id": 1,
-      "source_survey_type_id": 1
-    },
-    {
-      "province_id": 33,
-      "survey_type_id": 2,
       "source_province_id": 1,
       "source_survey_type_id": 1
     }
   ],
   "province_schedules": [],
-  "generated_at": "2026-12-24T03:02:02.032303+00:00"
+  "generated_at": "2026-12-24T03:16:57.487382+00:00"
 }

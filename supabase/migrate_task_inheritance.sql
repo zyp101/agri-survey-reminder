@@ -64,16 +64,15 @@ grant select on public.task_inheritance to anon, authenticated;
 grant select, insert, update, delete on public.task_inheritance to authenticated;
 grant all on table public.task_inheritance to service_role;
 
--- 3. 默认：除“安徽省 · 农业调查”外，全部省份和业务继承“安徽省 · 农业调查”
+-- 3. 默认：跨省同业务继承——其他省份的“农业调查”继承“安徽省 · 农业调查”
 insert into public.task_inheritance (
   province_id, survey_type_id, source_province_id, source_survey_type_id
 )
-select p.id, t.id, ah.id, ny.id
+select p.id, ny.id, ah.id, ny.id
 from public.provinces p
-cross join public.survey_types t
 cross join (select id from public.provinces where code = 'AH') ah
 cross join (select id from public.survey_types where code = 'NY') ny
-where not (p.id = ah.id and t.id = ny.id)
+where p.id <> ah.id
 on conflict (province_id, survey_type_id) do nothing;
 
 notify pgrst, 'reload schema';
