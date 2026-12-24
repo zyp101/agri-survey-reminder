@@ -34,9 +34,11 @@ jobs:
           BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
           BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
           PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
+          HEALTHCHECK_PING_URL: ${{ secrets.HEALTHCHECK_PING_URL }}
         run: python -m agri_reminder.reminder
 
       - name: Refresh GitHub Pages snapshot
+        if: always()
         continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
