@@ -261,14 +261,6 @@
       source_province_id: Number(x.source_province_id),
       source_survey_type_id: Number(x.source_survey_type_id)
     })).filter(x => provinceIds.has(x.province_id) && typeIds.has(x.survey_type_id) && provinceIds.has(x.source_province_id) && typeIds.has(x.source_survey_type_id));
-    if (!inheritance.length && masterProvince) {
-      for (const p of provinces) {
-        for (const t of surveyTypes) {
-          if (p.id === masterProvince.id && t.id === defaultTypeId) continue;
-          inheritance.push({ province_id: p.id, survey_type_id: t.id, source_province_id: masterProvince.id, source_survey_type_id: defaultTypeId });
-        }
-      }
-    }
     return { survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance };
   }
 
@@ -508,17 +500,20 @@
       content.innerHTML = '';
       summary.innerHTML = '';
       $('monthNav').innerHTML = '';
+      $('monthNavPanel').classList.add('hidden');
       return;
     }
     const library = resolveLibrary(province.id, surveyType.id);
     if (!library.tasks.length) {
-      status.textContent = '该省份和业务尚未配置继承任务，请在管理后台“任务继承”中设置。';
+      status.textContent = `“${province.name} · ${surveyType.name}”尚未配置调查任务或有效继承，请在管理后台“任务库”或“任务继承”中设置。`;
       status.classList.remove('hidden');
       content.innerHTML = '';
       summary.innerHTML = '';
       $('monthNav').innerHTML = '';
+      $('monthNavPanel').classList.add('hidden');
       return;
     }
+    $('monthNavPanel').classList.remove('hidden');
     const views = buildViews(province.id, surveyType.id);
     const dated = views.filter(v => v.month >= 1);
     const special = views.filter(v => v.month === 0);
