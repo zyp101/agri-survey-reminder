@@ -255,9 +255,9 @@
     <section id="tab-accounts" class="tab-panel hidden">
       <div class="card">
         <h2>账号管理</h2>
-        <div class="hint">只有管理员可见。每个省份可创建一个录入员账号：用户名自动使用该省行政区划代码（如安徽 34、兵团 66），默认密码 123456。录入员只能维护本省任务和任务继承，不能查看订阅者、发送记录或修改业务/省份。</div>
+        <div class="hint">只有管理员可见。每个省份可创建一个录入员账号：用户名自动使用该省行政区划代码（如安徽 34、兵团 66），默认密码 123456。录入员只能维护本省任务和任务继承，不能查看订阅者、发送记录或修改业务/省份。可删除录入员账号；删除只移除登录账号，不会删除该省任务数据，之后可重新创建。</div>
         <div class="table-wrap"><table>
-          <thead><tr><th>用户名（省代码）</th><th>省份</th><th>角色</th><th>登录邮箱</th><th>创建时间</th></tr></thead>
+          <thead><tr><th>用户名（省代码）</th><th>省份</th><th>角色</th><th>登录邮箱</th><th>创建时间</th><th>操作</th></tr></thead>
           <tbody id="staffBody"></tbody>
         </table></div>
       </div>
@@ -1355,9 +1355,11 @@
       const diff = Number(provinceRegionCode(a)) - Number(provinceRegionCode(b));
       return diff !== 0 ? diff : Number(a.id) - Number(b.id);
     });
+    const btn = $('createClerkBtn');
     const available = rows.filter(p => !taken.has(Number(p.id)));
     if (!available.length) {
       sel.innerHTML = '<option value="">全部省份均已创建录入员</option>';
+      if (btn) btn.disabled = true;
       return;
     }
     sel.innerHTML = rows.map(p => {
@@ -1367,6 +1369,7 @@
     }).join('');
     if (prev && available.some(p => String(p.id) === prev)) sel.value = prev;
     else sel.value = String(available[0].id);
+    if (btn) btn.disabled = false;
   }
 
   async function loadStaff() {
@@ -1383,10 +1386,28 @@
           <td><span class="tag ${r.role === 'admin' ? 'on' : ''}">${esc(roleText[r.role] || r.role)}</span></td>
           <td>${esc(r.email)}</td>
           <td>${esc(fmt(r.created_at))}</td>
-        </tr>`).join('') || '<tr><td colspan="5" class="muted">暂无后台账号</td></tr>';
+          <td>${r.role === 'clerk' ? `<button type="button" class="danger small" onclick="deleteClerk('${esc(r.username || r.province_code || '')}')">删除</button>` : '<span class="muted">—</span>'}</td>
+        </tr>`).join('') || '<tr><td colspan="6" class="muted">暂无后台账号</td></tr>';
       renderClerkProvinceOptions();
     } catch (e) {
-      $('staffBody').innerHTML = `<tr><td colspan="5" class="muted">${esc(e.message)}</td></tr>`;
+      $('staffBody').innerHTML = `<tr><td colspan="6" class="muted">${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  window.deleteClerk = async (username) => {
+    if (!username) return;
+    const row = state.staff.find(r => r.role === 'clerk' && String(r.username || r.province_code || '') === String(username));
+    const label = row ? `用户名 ${username}（${row.province_name || ''}）` : `用户名 ${username}`;
+    if (!window.confirm(`确定删除录入员账号 ${label} 吗？\n删除后该账号将无法登录；该省任务数据会保留，之后可重新创建该省录入员账号（默认密码 123456）。`)) return;
+    try {
+      const res = await api('/rest/v1/rpc/admin_delete_clerk', {
+        method: 'POST',
+        body: JSON.stringify({ p_username: String(username) })
+      });
+      msg('accountMsg', `录入员账号 ${username}${res && res.province_name ? '（' + res.province_name + '）' : ''} 已删除，该省任务数据未受影响。`, true);
+      await loadStaff();
+    } catch (e) {
+      msg('accountMsg', e.message || '删除失败', false);
     }
   }
 
@@ -1411,6 +1432,7 @@
       msg('accountMsg', err.message || '创建失败', false);
     } finally {
       btn.disabled = false; btn.textContent = '创建录入员账号';
+      renderClerkProvinceOptions();
     }
   }
 

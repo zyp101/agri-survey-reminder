@@ -47,7 +47,7 @@ supabase/
   migrate_inheritance_same_business.sql # 同业务跨省继承约束（历史文件；已加初始化标记保护）
   migrate_audit_fixes.sql # 审计整改：app_meta、角色/RLS、订阅状态字段、日期与继承触发器
   migrate_direct_subscribe.sql # 订阅提交即生效（须最后执行；含原子 upsert 与通用返回）
-  migrate_account_management.sql # 后台账号管理 RPC：管理员查看账号、创建录入员（可重复执行）
+  migrate_account_management.sql # 后台账号管理 RPC：管理员查看/创建/删除录入员，按省份绑定权限（可重复执行）
 web/
   index.html          # 展示 + 分省订阅
   admin.html          # 管理后台
@@ -83,7 +83,8 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - 每个省份最多一个录入员账号；已创建过的省份在列表中标记“已创建”，不能重复创建；
 - 录入员只能新增、修改、停用、删除本省任务库和本省任务继承关系；可查看其他省份任务用于选择继承来源，但数据库 RLS 会拒绝写入其他省份；
 - 录入员不能管理业务、省份、订阅者、发送记录和账号管理；
-- 录入员账号的登录邮箱由系统内部映射为 `clerk<省代码>@zyp101.github.io`，仅用于 Supabase 登录，不对外发送邮件。如需删除或停用录入员账号，可在 Supabase Authentication 中处理并同步清理 `app_admins` 中对应行。
+- 录入员账号的登录邮箱由系统内部映射为 `clerk<省代码>@zyp101.github.io`，仅用于 Supabase 登录，不对外发送邮件；
+- 管理员可在“账号管理”列表中点击录入员账号的“删除”按钮移除账号（`admin_delete_clerk` RPC）；删除只清理登录账号和 `app_admins` 记录，不会删除该省任务数据，删除后该省份可重新创建录入员账号。管理员账号不可在页面删除。
 
 5. （可选，仅兼容历史确认流程）将 Brevo API Key 写入 Supabase Vault：
 

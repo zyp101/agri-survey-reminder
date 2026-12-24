@@ -292,6 +292,55 @@ begin
 end;
 $$;
 
+drop function if exists public.admin_delete_clerk(text);
+
+create or replace function public.admin_delete_clerk(p_username text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_username text := trim(coalesce(p_username, ''));
+  v_clerk record;
+  v_email text;
+begin
+  if not public.is_admin() then
+    raise exception '仅管理员可删除录入员账号';
+  end if;
+  if v_username = '' then
+    raise exception '请输入要删除的录入员用户名';
+  end if;
+
+  select a.email, a.username, a.province_id, p.name as province_name
+    into v_clerk
+  from public.app_admins a
+  left join public.provinces p on p.id = a.province_id
+  where a.role = 'clerk'
+    and lower(coalesce(a.username, '')) = lower(v_username)
+  limit 1;
+  if not found then
+    raise exception '未找到用户名 % 的录入员账号', v_username;
+  end if;
+
+  v_email := lower(v_clerk.email);
+  delete from auth.identities
+    where user_id in (select id from auth.users where lower(email) = v_email);
+  delete from auth.users where lower(email) = v_email;
+  delete from public.app_admins where lower(email) = v_email and role = 'clerk';
+
+  return jsonb_build_object(
+    'ok', true,
+    'username', v_clerk.username,
+    'province_id', v_clerk.province_id,
+    'province_name', v_clerk.province_name
+  );
+end;
+$$;
+
+revoke all on function public.admin_delete_clerk(text) from public;
+grant execute on function public.admin_delete_clerk(text) to authenticated;
+
 revoke all on function public.admin_list_staff() from public;
 revoke all on function public.admin_create_clerk(bigint, text) from public;
 grant execute on function public.admin_list_staff() to authenticated;
