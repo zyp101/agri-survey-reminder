@@ -1,0 +1,30 @@
+name: Sync Source Temp
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-source-temp.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download README archive
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/sync-readme-20261224.zip" -o /tmp/src.zip
+          unzip -oq /tmp/src.zip -d .
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git diff --cached --quiet || (git commit -m "同步 README 监控兜底说明" && git push origin HEAD:main)
