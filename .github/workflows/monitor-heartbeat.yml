@@ -35,9 +35,12 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
-          BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
-          BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
+          EMAIL_PROVIDER: qq_smtp
+          SMTP_HOST: smtp.qq.com
+          SMTP_PORT: "465"
+          SMTP_USER: ${{ secrets.QQ_SMTP_USER }}
+          SMTP_PASS: ${{ secrets.QQ_SMTP_PASS }}
+          SMTP_SENDER_NAME: 统计调查任务提醒
           PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
           MONITOR_STALE_HOURS: "22"
         run: python -m agri_reminder.monitor
