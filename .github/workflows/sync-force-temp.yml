@@ -1,0 +1,22 @@
+name: sync-force-temp
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/sync-force-temp.yml"
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply package
+        run: |
+          curl -fsSL -o /tmp/pkg.zip https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/force-send-20261225.zip
+          unzip -o /tmp/pkg.zip -d .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add agri_reminder/reminder.py
+          git commit -m "Add force send option to reminder" || echo "no changes"
+          git push
