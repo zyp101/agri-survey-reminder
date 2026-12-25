@@ -87,6 +87,7 @@ def run(
     limit: int | None = None,
     today: date | None = None,
     verbose: bool = True,
+    force: bool = False,
 ) -> dict:
     load_env()
     supabase_url = require_env("SUPABASE_URL")
@@ -130,7 +131,7 @@ def run(
 
     for subscriber in subscribers:
         sid = int(subscriber["id"])
-        if sid in sent_today:
+        if not force and sid in sent_today:
             continue
         pid = int(subscriber["province_id"])
         type_id = int(subscriber.get("survey_type_id") or 0)
@@ -325,6 +326,7 @@ def run(
         "deferred": deferred_total,
         "daily_cap": max_daily,
         "rate_limited": rate_limited,
+        "forced": bool(force),
         "batch_size": batch_size,
         "batch_interval_seconds": batch_interval,
     }
@@ -420,11 +422,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="只计算不发送，不写日志")
     parser.add_argument("--limit", type=int, default=None, help="本次最多发送封数")
     parser.add_argument("--today", default=None, help="模拟日期 YYYY-MM-DD（调试用）")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="忽略今日已发送记录，强制重新发送一遍（同一天会重复发信，谨慎使用）",
+    )
     args = parser.parse_args(argv)
 
     today_arg = date.fromisoformat(args.today) if args.today else None
+    force = args.force or (get_env("FORCE_SEND") or "").strip().lower() in ("1", "true", "yes", "on")
     try:
-        summary = run(dry_run=args.dry_run, limit=args.limit, today=today_arg)
+        summary = run(dry_run=args.dry_run, limit=args.limit, today=today_arg, force=force)
     except Exception as exc:
         print(f"❌ 任务失败：{exc}", file=sys.stderr)
         return 2
