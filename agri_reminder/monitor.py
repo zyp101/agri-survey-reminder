@@ -1,9 +1,9 @@
-"""监控提醒任务心跳；发现异常时通过 Brevo 邮件通知管理员。
+"""监控提醒任务心跳；发现异常时通过 QQ 邮箱 SMTP 通知管理员。
 
 设计目的：
 - 不依赖外部 Healthchecks.io 账号，也不额外占用订阅者额度；
-- 由 GitHub Actions 定时运行（默认北京时间 08:30、12:30）；
-- 读取 app_meta.last_reminder_run，判断是否超过 22 小时未运行、是否有发送失败或达到 280 封上限产生延后；
+- 由 GitHub Actions 定时运行（默认北京时间 09:35、12:35，cron-job.org 09:30、12:30 外部触发）；
+- 读取 app_meta.last_reminder_run，判断是否超过 22 小时未运行、是否有发送失败、限流中止或达到每日上限产生延后；
 - 异常时只给 app_admins 中 role=admin 的账号发送邮件，并按“日期 + 异常原因”去重，避免重复轰炸。
 """
 from __future__ import annotations
@@ -15,8 +15,8 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from .brevo import BrevoClient
 from .config import SHANGHAI_TZ, get_env, load_env, require_env
+from .mailer import RateLimitError, create_mailer
 from .supabase_client import SupabaseClient
 
 BEIJING = SHANGHAI_TZ
@@ -53,6 +53,9 @@ def evaluate_heartbeat_details(
         if age_hours > stale_hours:
             findings.append(("heartbeat_stale", f"上次提醒运行距今 {age_hours:.1f} 小时，已超过 {stale_hours:g} 小时。"))
 
+    if value.get("rate_limited"):
+        extra = f"（{value.get('stopped_reason')}）" if value.get("stopped_reason") else ""
+        findings.append(("rate_limited", f"上次提醒因邮箱限流提前停止{extra}。"))
     if int(value.get("failed") or 0) > 0:
         findings.append(("send_failed", f"上次提醒有 {int(value.get('failed') or 0)} 封邮件发送失败。"))
     if int(value.get("log_failed") or 0) > 0:
@@ -60,7 +63,8 @@ def evaluate_heartbeat_details(
     if int(value.get("state_failed") or 0) > 0:
         findings.append(("state_failed", f"上次提醒有 {int(value.get('state_failed') or 0)} 次订阅状态更新失败。"))
     if int(value.get("deferred") or 0) > 0:
-        findings.append(("deferred", f"上次提醒达到每日上限，仍有 {int(value.get('deferred') or 0)} 封延后未发。"))
+        reason = "因邮箱限流提前停止" if value.get("rate_limited") else "达到每日上限"
+        findings.append(("deferred", f"上次提醒{reason}，仍有 {int(value.get('deferred') or 0)} 封延后未发。"))
     return findings
 
 
@@ -173,16 +177,27 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     subject, html_content, text = _alert_email(reasons, row, now_utc)
-    brevo = BrevoClient()
+    mailer = create_mailer()
     sent = 0
     failed = 0
-    for email in emails:
-        try:
-            brevo.send(to_email=email, subject=subject, html_content=html_content, text_content=text)
-            sent += 1
-        except Exception as exc:  # noqa: BLE001
-            failed += 1
-            print(f"❌ 告警邮件发送失败 {email}: {exc}", file=sys.stderr)
+    try:
+        for email in emails:
+            try:
+                mailer.send(to_email=email, subject=subject, html_content=html_content, text_content=text)
+                sent += 1
+            except RateLimitError as exc:
+                failed += 1
+                print(f"🛑 告警邮件触发限流，停止继续发送 {email}: {exc}", file=sys.stderr)
+                break
+            except Exception as exc:  # noqa: BLE001
+                failed += 1
+                print(f"❌ 告警邮件发送失败 {email}: {exc}", file=sys.stderr)
+    finally:
+        if hasattr(mailer, "close"):
+            try:
+                mailer.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     if failed == 0:
         sb.upsert(

@@ -1,0 +1,272 @@
+import os
+import unittest
+from datetime import date
+from unittest.mock import patch
+
+from agri_reminder.mailer import (
+    MailError,
+    QQSMTPMailer,
+    RateLimitError,
+    RecipientError,
+    classify_smtp_error,
+)
+from agri_reminder import reminder as reminder_mod
+
+
+class MailerClassificationTests(unittest.TestCase):
+    def test_frequency_errors_are_rate_limits(self):
+        for message in (
+            "Sender frequency limited",
+            "IP frequency limited",
+            "Domain frequency limited",
+            "Connection frequency limited",
+            "Mail content denied",
+        ):
+            with self.subTest(message=message):
+                self.assertIsInstance(classify_smtp_error(550, message), RateLimitError)
+
+    def test_invalid_recipient_is_permanent(self):
+        for message in ("Invalid User", "user not found", "mailbox not found", "收件人不存在"):
+            with self.subTest(message=message):
+                error = classify_smtp_error(550, message)
+                self.assertIsInstance(error, RecipientError)
+                self.assertTrue(error.permanent)
+
+    def test_rate_limit_is_not_recipient_failure(self):
+        self.assertFalse(
+            reminder_mod._is_recipient_failure(RateLimitError("550 Sender frequency limited"))
+        )
+        self.assertTrue(
+            reminder_mod._is_recipient_failure(
+                RecipientError("550 Invalid User", 550, permanent=True)
+            )
+        )
+
+    def test_smtp_mailer_builds_message_and_logs_in(self):
+        class FakeSMTP:
+            instance = None
+
+            def __init__(self, host, port, timeout=None, context=None):
+                self.host = host
+                self.port = port
+                self.timeout = timeout
+                self.logged_in = None
+                self.sent = []
+                self.quit_called = False
+                FakeSMTP.instance = self
+
+            def login(self, user, password):
+                self.logged_in = (user, password)
+
+            def send_message(self, msg, from_addr=None, to_addrs=None):
+                self.sent.append((msg, from_addr, to_addrs))
+
+            def quit(self):
+                self.quit_called = True
+
+            def close(self):
+                pass
+
+        env = {
+            "EMAIL_PROVIDER": "qq_smtp",
+            "SMTP_HOST": "smtp.qq.com",
+            "SMTP_PORT": "465",
+            "SMTP_USER": "sender@qq.com",
+            "SMTP_PASS": "auth-code",
+            "SMTP_SENDER_NAME": "统计调查任务提醒",
+            "SMTP_USE_SSL": "1",
+        }
+        with patch.dict(os.environ, env, clear=False), patch(
+            "agri_reminder.mailer.smtplib.SMTP_SSL", FakeSMTP
+        ):
+            mailer = QQSMTPMailer()
+            message_id = mailer.send(
+                to_email="reader@example.com",
+                subject="测试主题",
+                html_content="<p>测试正文</p>",
+                text_content="测试正文",
+                headers={"List-Unsubscribe": "<https://zyp101.github.io/unsubscribe.html?token=abc>"},
+            )
+            mailer.close()
+
+        server = FakeSMTP.instance
+        self.assertIsNotNone(server)
+        self.assertEqual(server.host, "smtp.qq.com")
+        self.assertEqual(server.port, 465)
+        self.assertEqual(server.logged_in, ("sender@qq.com", "auth-code"))
+        self.assertEqual(len(server.sent), 1)
+        msg, from_addr, to_addrs = server.sent[0]
+        self.assertEqual(from_addr, "sender@qq.com")
+        self.assertEqual(to_addrs, ["reader@example.com"])
+        self.assertEqual(msg["To"], "reader@example.com")
+        self.assertIn("List-Unsubscribe", msg)
+        self.assertTrue(message_id)
+        self.assertTrue(server.quit_called)
+
+
+class _FakeSupabase:
+    def __init__(self, *args, **kwargs):
+        self.patches = []
+        self.upserts = []
+
+    def patch(self, table, params, payload):
+        self.patches.append((table, params, payload))
+
+    def upsert(self, table, rows, on_conflict):
+        self.upserts.append((table, rows, on_conflict))
+
+
+class ReminderPacingTests(unittest.TestCase):
+    def _data(self):
+        today = date(2026, 12, 25)
+        provinces = [{"id": 1, "name": "安徽省", "code": "34", "active": True, "sort_order": 1}]
+        survey_types = [{"id": 1, "name": "农业调查", "code": "agri", "active": True, "sort_order": 1}]
+        tasks = [
+            {
+                "id": 1,
+                "province_id": 1,
+                "survey_type_id": 1,
+                "table_no": "A1",
+                "name": "测试任务",
+                "content": "",
+                "period": "月报",
+                "unit": "",
+                "exempt": False,
+                "default_city_md": "12-26",
+                "default_province_md": "12-26",
+                "sort_order": 1,
+                "active": True,
+            }
+        ]
+        subscribers = [
+            {
+                "id": index,
+                "email": f"user{index}@example.com",
+                "province_id": 1,
+                "survey_type_id": 1,
+                "status": "active",
+                "unsubscribe_token": f"token{index}",
+                "digest_weekday": 1,
+                "confirmed_at": "2026-12-01T00:00:00+00:00",
+                "failure_count": 0,
+                "last_sent_at": None,
+            }
+            for index in (1, 2, 3)
+        ]
+        return today, (provinces, survey_types, tasks, [], subscribers, [])
+
+    def _run(self, mailer, env_extra=None):
+        today, data = self._data()
+        fake_sb = _FakeSupabase()
+        heartbeats = []
+        env = {
+            "MAX_DAILY_EMAILS": "200",
+            "SMTP_BATCH_SIZE": "2",
+            "SMTP_BATCH_INTERVAL_SECONDS": "5",
+            "SMTP_SENDER_NAME": "统计调查任务提醒",
+        }
+        if env_extra:
+            env.update(env_extra)
+        with patch.dict(os.environ, env, clear=False), patch.object(
+            reminder_mod, "load_env", lambda: None
+        ), patch.object(reminder_mod, "require_env", lambda name: "x"), patch.object(
+            reminder_mod, "SupabaseClient", lambda *a, **k: fake_sb
+        ), patch.object(reminder_mod, "_load_data", lambda sb, day: data), patch.object(
+            reminder_mod, "create_mailer", lambda: mailer
+        ), patch.object(
+            reminder_mod,
+            "_write_heartbeat",
+            lambda sb, summary, **kwargs: heartbeats.append(dict(summary)),
+        ), patch.object(reminder_mod, "_ping_healthcheck", lambda *a, **k: None), patch.object(
+            reminder_mod.time, "sleep", lambda seconds: sleeps.append(seconds)
+        ):
+            sleeps = []
+            summary = reminder_mod.run(today=today, verbose=False)
+        return summary, fake_sb, heartbeats, sleeps
+
+    def test_rate_limit_stops_immediately_and_defers_rest(self):
+        class FakeMailer:
+            def __init__(self):
+                self.calls = 0
+                self.closed = 0
+
+            def send(self, **kwargs):
+                self.calls += 1
+                raise RateLimitError("550 IP frequency limited", 550)
+
+            def close(self):
+                self.closed += 1
+
+        mailer = FakeMailer()
+        summary, sb, heartbeats, sleeps = self._run(mailer)
+
+        self.assertEqual(mailer.calls, 1)
+        self.assertEqual(summary["sent"], 0)
+        self.assertEqual(summary["failed"], 1)
+        self.assertTrue(summary["rate_limited"])
+        self.assertIn("IP frequency limited", summary["stopped_reason"])
+        self.assertEqual(summary["deferred"], 2)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(len(sb.upserts), 1)
+        self.assertEqual(sb.upserts[0][1][0]["status"], "failed")
+        # 限流不应把订阅者标记为失效，也不应累计失败次数
+        self.assertEqual(sb.patches, [])
+        self.assertEqual(heartbeats[0]["rate_limited"], True)
+
+    def test_batches_sleep_between_batches(self):
+        class FakeMailer:
+            def __init__(self):
+                self.calls = 0
+                self.closed = 0
+
+            def send(self, **kwargs):
+                self.calls += 1
+                return f"id-{self.calls}"
+
+            def close(self):
+                self.closed += 1
+
+        mailer = FakeMailer()
+        summary, sb, _heartbeats, sleeps = self._run(mailer)
+
+        self.assertEqual(mailer.calls, 3)
+        self.assertEqual(summary["sent"], 3)
+        self.assertEqual(summary["failed"], 0)
+        self.assertFalse(summary["rate_limited"])
+        self.assertEqual(sleeps, [5])
+        # 两批之间关闭一次，最后结束再关闭一次
+        self.assertEqual(mailer.closed, 2)
+        logged = [row[1][0]["status"] for row in sb.upserts]
+        self.assertEqual(logged, ["sent", "sent", "sent"])
+
+    def test_permanent_bounce_still_continues_batch(self):
+        class FakeMailer:
+            def __init__(self):
+                self.calls = 0
+
+            def send(self, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    raise RecipientError("550 Invalid User", 550, permanent=True)
+                return f"id-{self.calls}"
+
+            def close(self):
+                pass
+
+        mailer = FakeMailer()
+        summary, sb, _heartbeats, _sleeps = self._run(mailer, {"SMTP_BATCH_SIZE": "15"})
+
+        self.assertEqual(mailer.calls, 3)
+        self.assertEqual(summary["sent"], 2)
+        self.assertEqual(summary["failed"], 1)
+        bounced = [
+            payload
+            for table, _params, payload in sb.patches
+            if table == "subscribers" and payload.get("status") == "bounced"
+        ]
+        self.assertEqual(len(bounced), 1)
+        self.assertEqual(bounced[0]["failure_count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

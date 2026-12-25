@@ -1,11 +1,11 @@
-# 统计调查任务提醒（GitHub Pages + Supabase + GitHub Actions + Brevo）
+# 统计调查任务提醒（GitHub Pages + Supabase + GitHub Actions + QQ 邮箱 SMTP）
 
 公网展示与邮件提醒系统，完全使用免费额度：
 
 - **GitHub Pages**：任务展示页、管理员后台、退订页；
 - **Supabase**：PostgreSQL 数据库、管理员登录与 RLS 权限；
 - **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；
-- **Brevo**：免费额度 300 封/天，程序默认将任务提醒限制在 280 封/天以内。
+- **QQ 邮箱 SMTP**：通过 QQ 邮箱授权码直发，默认每批 15 封、批次间隔 180 秒，每日上限 200 封；遇到 `550 Sender frequency limited`、`550 IP frequency limited` 等限流错误立即停止当天剩余发送，不连续重试；`BREVO_*` 保留作为可选备用通道（设置 `EMAIL_PROVIDER=brevo` 时启用）。
 
 发送规则：
 
@@ -16,12 +16,13 @@
 - 不维护分省时间覆盖，展示和提醒统一使用任务库中的默认时间；
 - 7 天内到期的任务：**每日提醒**；
 - 8–90 天内到期的任务：**每周汇总一次**（按邮箱哈希分配到周一至周日，分摊发送量）；
-- 每日提醒发送量硬上限 **280 封**，超过后顺延；同一紧急程度和截止天数下，优先发送给最久未收到邮件的订阅者，避免固定偏向低 ID；
+- 每日发送量硬上限默认 **200 封**（`MAX_DAILY_EMAILS` 可调，最高 300），超过后顺延；同一紧急程度和截止天数下，优先发送给最久未收到邮件的订阅者，避免固定偏向低 ID；
+- 默认每 **15 封为一批**，批次之间休息 **180 秒**（可通过 `SMTP_BATCH_SIZE`、`SMTP_BATCH_INTERVAL_SECONDS` 调整）；遇到 QQ 邮箱返回的频率限制错误时立即停止当天剩余发送、不连续重试，已发送记录保留，其余顺延到下一次定时任务；
 - 订阅提交后立即生效，不需要邮箱确认；同一邮箱可按业务分别订阅；
-- 每封提醒邮件底部都带“取消订阅”链接，打开页面并点击“确认取消订阅”后才会退订；
-- 收件邮箱连续失败 5 次会标记为“发送异常（bounced）”，停止继续重试；
-- 发送失败/达到上限延后时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
-- 项目自带心跳监控：每天 09:30、12:30 检查提醒是否正常完成，异常时自动邮件通知管理员；
+- 每封提醒邮件底部都带“取消订阅”链接，同时附带 `List-Unsubscribe` 邮件头；打开页面并点击“确认取消订阅”后才会退订；
+- 只向 `status=active` 且已提交订阅的有效订阅者发信；明确无效的收件邮箱（如 550 Invalid User / User not found / Mailbox not found）第一次即标记为 `bounced` 停止重试，其他可恢复的收件人错误连续失败 5 次后标记为 `bounced`；
+- 发送失败/达到上限延后/触发限流时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
+- 项目自带心跳监控：每天 09:30、12:30 检查提醒是否正常完成，异常时自动通过 QQ 邮箱通知管理员；
 - 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），每个省份一个账号，初始密码由管理员创建账号时设置，管理员也可在后台重置录入员密码；录入员只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；管理员可在后台“账号管理”中按省份创建录入员账号（`admin_create_clerk` RPC），无需手工操作 `auth.users`。
 
 ## 目录结构
@@ -32,10 +33,11 @@ agri_reminder/
   timeutil.py         # MM-DD 年度循环、跨年计算
   tasks.py            # 任务视图、紧急/周报分类
   render.py           # 邮件 HTML/文本模板
-  brevo.py            # Brevo API
+  mailer.py           # QQ 邮箱 SMTP 发信客户端（含限流/无效邮箱错误分类）
+  brevo.py            # Brevo API（可选备用通道）
   supabase_client.py  # Supabase REST API
-  reminder.py         # 每日提醒主任务（280 封配额）
-  monitor.py          # 提醒心跳监控（异常时邮件通知管理员）
+  reminder.py         # 每日提醒主任务（默认 200 封配额、分批间隔、限流即停）
+  monitor.py          # 提醒心跳监控（异常时通过 QQ 邮箱通知管理员）
   build_site.py       # 生成 docs 静态文件
   publish_pages.py    # 通过 GitHub API 发布到 zyp101.github.io
 supabase/
@@ -58,6 +60,7 @@ web/
 docs/                 # 构建产物（首页/后台/退订 + config.js + data.json + data.js）
 data/seed_anhui.json  # 无 Supabase 配置时的本地预览兜底
 tests/test_core.py    # 日期、提醒分类、渲染测试
+tests/test_mailer_and_pacing.py # QQ SMTP 错误分类、分批间隔、限流即停、无效邮箱清理测试
 ```
 
 ## 一、Supabase 初始化（只做一次）
@@ -108,11 +111,17 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - 订阅 RPC 内置限流：同一邮箱每小时最多 3 次、同一 IP 每小时最多 20 次；
 - 每封提醒邮件底部附带随机 UUID 取消订阅链接；打开退订页后需点击“确认取消订阅”，随后调用 `unsubscribe_by_token` 完成退订。
 
-## 二、Brevo 配置
+## 二、QQ 邮箱 SMTP 配置（默认发信通道）
 
-1. 注册 Brevo 免费账号并验证发件邮箱（`BREVO_SENDER_EMAIL`）；
-2. 创建 API Key（`BREVO_API_KEY`），写入 GitHub Actions Secrets；
-3. 免费额度为 300 封/天：提醒邮件程序上限 280 封/天，请预留少量余量；如需更高余量，可把 `MAX_DAILY_EMAILS` 调低到 250–270。
+1. 登录 QQ 邮箱 → 设置 → 账户 → 开启“POP3/SMTP 服务”，生成 16 位授权码；
+2. 在 GitHub 公开仓库 `zyp101/agri-survey-reminder` 的 Settings → Secrets and variables → Actions 中添加：
+   - `QQ_SMTP_USER`：完整 QQ 邮箱地址，例如 `1207057459@qq.com`；
+   - `QQ_SMTP_PASS`：QQ 邮箱 SMTP 授权码（不是 QQ 登录密码）；
+3. 工作流默认使用 `smtp.qq.com:465`（SSL），每 15 封为一批、批次间隔 180 秒，每日上限 200 封；这些参数可在工作流 env 或本地 `.env` 中调整；
+4. 遇到 `550 Sender frequency limited`、`550 IP frequency limited` 等限流/群发拒绝错误时，程序会立即停止当天剩余发送，不连续重试；下一次定时任务再自动补发未发送的订阅者；
+5. 如需临时切换回 Brevo，设置 `EMAIL_PROVIDER=brevo` 并配置原有 `BREVO_*` Secrets 即可；默认不启用 Brevo。
+
+> 不建议在 GitHub Actions 中长期使用 Gmail 个人邮箱作为发件人：免费个人邮箱存在动态频率限制和账号风控，且从云端出口 IP 发信更容易被限流。QQ 邮箱当前按小批量 + 间隔策略运行，但单个 QQ 个人邮箱的日发送量和频率仍受腾讯规则约束；如后续订阅规模明显增长，建议改用自有域名 + 事务邮件服务。
 
 ## 三、环境变量
 
@@ -120,23 +129,26 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 
 > 代码仓库为公开仓库（私有仓库 Actions 受账单限制），仓库中不保存任何密钥，所有密钥只放在 Actions Secrets；`.env` 已被 `.gitignore` 忽略。
 
-必需：
+必需（默认 QQ SMTP 通道）：
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`（提醒任务和站点构建用）
 - `SUPABASE_ANON_KEY`（构建 `docs/config.js` 用）
-- `BREVO_API_KEY`
-- `BREVO_SENDER_EMAIL`
+- `QQ_SMTP_USER`（QQ 邮箱地址，工作流中映射为 `SMTP_USER`）
+- `QQ_SMTP_PASS`（QQ 邮箱 SMTP 授权码，工作流中映射为 `SMTP_PASS`）
 - `GH_PAGES_TOKEN`（Fine-grained PAT，仅授权 `zyp101/zyp101.github.io` 的 Contents: Read and write）
 
 可选：
 
-- `BREVO_SENDER_NAME`、`BREVO_REPLY_TO`
-- `PUBLIC_SITE_URL`（默认 `https://zyp101.github.io`）
-- `MAX_DAILY_EMAILS`（默认 `280`，上限 `300`）
+- `EMAIL_PROVIDER`：`qq_smtp`（默认）或 `brevo`
+- `SMTP_HOST`（默认 `smtp.qq.com`）、`SMTP_PORT`（默认 `465`）、`SMTP_USE_SSL`（默认端口 465 启用）
+- `SMTP_SENDER_NAME`、`SMTP_REPLY_TO`
+- `SMTP_BATCH_SIZE`（默认 `15`，范围 1–100）、`SMTP_BATCH_INTERVAL_SECONDS`（默认 `180`，范围 0–3600）
+- `MAX_DAILY_EMAILS`（默认 `200`，上限 `300`）
 - `REMINDER_DEADLINE_MODE`：`city_first`（默认，优先市县时间，没有则省级）或 `province_first`
 - `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等外部心跳监控的 ping URL（不配置不影响项目内自动监控）
 - `PAGES_REPO`（默认 `zyp101/zyp101.github.io`）、`PAGES_BRANCH`（默认 `main`）
+- 可选 Brevo 备用通道：`BREVO_API_KEY`、`BREVO_SENDER_EMAIL`、`BREVO_SENDER_NAME`、`BREVO_REPLY_TO`（仅在 `EMAIL_PROVIDER=brevo` 时使用）
 
 ## 四、本地验证
 
@@ -159,7 +171,7 @@ py -3 -m agri_reminder.reminder --dry-run
 py -3 -m agri_reminder.monitor --dry-run
 ```
 
-`--dry-run` 会读取 Supabase、计算当天候选邮件并打印摘要，但不调用 Brevo、不写 `send_log`；用于正式发信前的最后检查。
+`--dry-run` 会读取 Supabase、计算当天候选邮件并打印摘要，但不调用 QQ SMTP/Brevo、不写 `send_log`；用于正式发信前的最后检查。
 
 ## 五、GitHub Actions + cron-job.org 配置
 
@@ -171,7 +183,8 @@ py -3 -m agri_reminder.monitor --dry-run
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
 - 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
-- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`（并有 09:35、12:35 的 GitHub schedule 兜底），读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败或达到 280 封上限产生延后，会自动通过 Brevo 向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
+- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`（并有 09:35、12:35 的 GitHub schedule 兜底），读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败、触发限流或达到每日上限产生延后，会自动通过 QQ 邮箱向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
+- 提醒工作流超时设为 180 分钟，以容纳默认“每批 15 封、批次间隔 180 秒”的发送节奏；如果调大间隔或批量，请同步确认超时时间足够。
 
 在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建三个每日任务（时区均选 Asia/Shanghai）：
 

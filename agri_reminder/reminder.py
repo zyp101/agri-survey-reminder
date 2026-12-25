@@ -1,20 +1,29 @@
-"""每日提醒任务：紧急任务每日、非紧急任务周报、每日 280 封上限。"""
+"""每日提醒任务：紧急任务每日、非紧急任务周报、小批次发送并在限流时停止当天发送。"""
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+import time
 from datetime import date, datetime, timezone
 from urllib.parse import quote
 
 import requests
 
-from .brevo import BrevoClient
 from .config import get_env, load_env, require_env
+from .mailer import RateLimitError, RecipientError, create_mailer
 from .render import render_email
 from .supabase_client import SupabaseClient
 from .tasks import build_task_views, choose_email_kind, sort_candidates, split_views
 from .timeutil import today_shanghai
+
+
+def _env_int(name: str, default: int, min_value: int, max_value: int) -> int:
+    try:
+        value = int(get_env(name, str(default)) or str(default))
+    except ValueError:
+        value = default
+    return max(min_value, min(max_value, value))
 
 
 def _load_data(sb: SupabaseClient, today: date):
@@ -88,10 +97,12 @@ def run(
     deadline_mode = get_env("REMINDER_DEADLINE_MODE", "city_first") or "city_first"
     public_site = (get_env("PUBLIC_SITE_URL", "https://zyp101.github.io") or "https://zyp101.github.io").rstrip("/")
     try:
-        max_daily = int(get_env("MAX_DAILY_EMAILS", "280") or "280")
+        max_daily = int(get_env("MAX_DAILY_EMAILS", "200") or "200")
     except ValueError:
-        max_daily = 280
+        max_daily = 200
     max_daily = max(1, min(max_daily, 300))
+    batch_size = _env_int("SMTP_BATCH_SIZE", 15, 1, 100)
+    batch_interval = _env_int("SMTP_BATCH_INTERVAL_SECONDS", 180, 0, 3600)
 
     provinces, survey_types, tasks, inheritance, subscribers, logs = _load_data(sb, today)
     province_by_id = {int(p["id"]): p for p in provinces}
@@ -162,16 +173,19 @@ def run(
     selected = candidates[:available]
     deferred = candidates[len(selected):]
 
-    brevo: BrevoClient | None = None
+    mailer = None
     if not dry_run and selected:
-        brevo = BrevoClient()
+        mailer = create_mailer()
 
     sent_count = 0
     failed_count = 0
     log_failed_count = 0
     state_failed_count = 0
+    rate_limited = False
+    rate_limit_reason = ""
+    stopped_at = len(selected)
 
-    for cand in selected:
+    for idx, cand in enumerate(selected):
         subscriber = cand["subscriber"]
         province = cand["province"]
         survey_type = cand["survey_type"]
@@ -208,9 +222,10 @@ def run(
             "message_id": None,
             "error": None,
         }
+        current_rate_limited = False
         try:
-            assert brevo is not None
-            message_id = brevo.send(
+            assert mailer is not None
+            message_id = mailer.send(
                 to_email=email,
                 subject=subject,
                 html_content=html,
@@ -231,20 +246,32 @@ def run(
                 print(f"⚠️ 更新最近发送时间失败 {email}: {exc}", file=sys.stderr)
             if verbose:
                 print(f"✅ 已发送 {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | {message_id}")
+        except RateLimitError as exc:
+            # 限流/群发拒绝：只记录当前失败，立即停止当天剩余发送；不重试、不计入订阅者失败次数。
+            failed_count += 1
+            log_row["status"] = "failed"
+            log_row["error"] = str(exc)[:1000]
+            rate_limited = True
+            rate_limit_reason = str(exc)[:500]
+            stopped_at = idx + 1
+            current_rate_limited = True
+            print(f"🛑 触发邮件服务限流，立即停止今日剩余发送 {email}: {exc}", file=sys.stderr)
         except Exception as exc:  # noqa: BLE001 - 单封失败不能中断整批
             failed_count += 1
             log_row["status"] = "failed"
             log_row["error"] = str(exc)[:1000]
             print(f"❌ 发送失败 {email}: {exc}", file=sys.stderr)
-            if _is_recipient_failure(exc):
+            permanent = isinstance(exc, RecipientError) and exc.permanent
+            if permanent or _is_recipient_failure(exc):
                 fail_count = int(subscriber.get("failure_count") or 0) + 1
                 patch = {"failure_count": fail_count, "last_error": str(exc)[:500]}
-                if fail_count >= 5:
+                if permanent or fail_count >= 5:
                     patch["status"] = "bounced"
                 try:
                     sb.patch("subscribers", {"id": f"eq.{int(subscriber['id'])}"}, patch)
                     if patch.get("status") == "bounced":
-                        print(f"⚠️ 邮箱连续失败 {fail_count} 次，已暂停订阅：{email}", file=sys.stderr)
+                        reason = "邮箱地址无效" if permanent else f"连续失败 {fail_count} 次"
+                        print(f"⚠️ {reason}，已暂停订阅：{email}", file=sys.stderr)
                 except Exception as patch_exc:  # noqa: BLE001
                     state_failed_count += 1
                     print(f"⚠️ 更新订阅失败次数失败 {email}: {patch_exc}", file=sys.stderr)
@@ -255,6 +282,36 @@ def run(
             log_failed_count += 1
             print(f"❌ 写入发送日志失败 {email}: {exc}", file=sys.stderr)
 
+        if current_rate_limited:
+            break
+
+        if (
+            batch_interval > 0
+            and batch_size > 0
+            and (idx + 1) % batch_size == 0
+            and (idx + 1) < len(selected)
+        ):
+            if mailer is not None and hasattr(mailer, "close"):
+                try:
+                    mailer.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            remaining = len(selected) - (idx + 1)
+            if verbose:
+                print(
+                    f"⏳ 已处理 {idx + 1}/{len(selected)} 封，休息 {batch_interval} 秒后继续"
+                    f"（剩余 {remaining} 封）"
+                )
+            time.sleep(batch_interval)
+
+    if mailer is not None and hasattr(mailer, "close"):
+        try:
+            mailer.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    remaining_after_stop = max(0, len(selected) - stopped_at) if rate_limited else 0
+    deferred_total = len(deferred) + remaining_after_stop
     summary = {
         "date": today.isoformat(),
         "dry_run": dry_run,
@@ -265,15 +322,26 @@ def run(
         "failed": failed_count,
         "log_failed": log_failed_count,
         "state_failed": state_failed_count,
-        "deferred": len(deferred),
+        "deferred": deferred_total,
         "daily_cap": max_daily,
+        "rate_limited": rate_limited,
+        "batch_size": batch_size,
+        "batch_interval_seconds": batch_interval,
     }
+    if rate_limit_reason:
+        summary["stopped_reason"] = rate_limit_reason
     if verbose:
         print(json.dumps(summary, ensure_ascii=False))
+    if rate_limited:
+        print(
+            f"⚠️ 邮件服务限流，今日剩余 {remaining_after_stop} 封已延后，"
+            "请勿手动连续重试，下次定时任务会自动补发。",
+            file=sys.stderr,
+        )
     if deferred:
         print(
             f"⚠️ 今日达到 {max_daily} 封上限，已延后 {len(deferred)} 封；"
-            "如需完全免费，请保持每日实际发送量在 280 封以内。",
+            "请保持每日实际发送量在上限以内。",
             file=sys.stderr,
         )
     if not dry_run:
@@ -283,8 +351,23 @@ def run(
 
 
 def _is_recipient_failure(exc: Exception) -> bool:
-    """仅对明确的收件邮箱问题累计失败次数，避免把发件人或系统故障误判为所有邮箱异常。"""
+    """仅对明确的收件邮箱问题累计失败次数，避免把限流、发件人或系统故障误判为邮箱异常。"""
+    if isinstance(exc, RateLimitError):
+        return False
+    if isinstance(exc, RecipientError):
+        return True
     text = str(exc).lower()
+    if any(
+        token in text
+        for token in (
+            "frequency limited",
+            "sender frequency",
+            "ip frequency",
+            "rate limit",
+            "限流",
+        )
+    ):
+        return False
     if "brevo 返回 400" not in text and "brevo 返回 422" not in text:
         return False
     if "sender" in text:
@@ -317,6 +400,7 @@ def _ping_healthcheck(summary: dict, *, verbose: bool = True) -> None:
         or summary.get("log_failed")
         or summary.get("state_failed")
         or summary.get("deferred")
+        or summary.get("rate_limited")
     )
     target = url.rstrip("/") + ("" if ok else "/fail")
     params = {
