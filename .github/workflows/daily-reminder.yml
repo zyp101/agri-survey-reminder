@@ -2,6 +2,12 @@ name: Daily Survey Reminder
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "忽略今日已发送记录，强制重新发送一遍"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -28,6 +34,7 @@ jobs:
 
       - name: Send daily reminders
         env:
+          FORCE_SEND: ${{ inputs.force }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           EMAIL_PROVIDER: qq_smtp
