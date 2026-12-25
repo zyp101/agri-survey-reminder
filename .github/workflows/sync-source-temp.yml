@@ -18,7 +18,7 @@ jobs:
       - name: Apply source package
         run: |
           set -e
-          curl -fsSL "https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/qq-smtp-20261225.zip" -o /tmp/agri_qq_sync.zip
+          curl -fsSL "https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_migration/qq-smtp-20261225b.zip" -o /tmp/agri_qq_sync.zip
           unzip -o /tmp/agri_qq_sync.zip -d .
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
