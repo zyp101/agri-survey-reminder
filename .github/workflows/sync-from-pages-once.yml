@@ -1,4 +1,5 @@
 name: sync-from-pages-once
+# v2
 
 on:
   push:
