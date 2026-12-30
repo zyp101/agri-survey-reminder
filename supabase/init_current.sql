@@ -372,6 +372,7 @@ as $$
     from public.app_admins a
     where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
       and a.role = 'admin'
+      and coalesce(a.password_locked, false) = false
       and (
         a.credentials_changed_at is null
         or coalesce((auth.jwt() ->> 'iat')::numeric, 0) >= ceil(extract(epoch from a.credentials_changed_at))
@@ -392,6 +393,7 @@ as $$
     from public.app_admins a
     where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
       and a.role in ('admin', 'clerk')
+      and coalesce(a.password_locked, false) = false
       and (
         a.credentials_changed_at is null
         or coalesce((auth.jwt() ->> 'iat')::numeric, 0) >= ceil(extract(epoch from a.credentials_changed_at))
@@ -413,6 +415,7 @@ as $$
     where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
       and a.role = 'clerk'
       and a.province_id = p_province_id
+      and coalesce(a.password_locked, false) = false
       and (
         a.credentials_changed_at is null
         or coalesce((auth.jwt() ->> 'iat')::numeric, 0) >= ceil(extract(epoch from a.credentials_changed_at))
@@ -431,6 +434,7 @@ as $$
   select a.role
   from public.app_admins a
   where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    and coalesce(a.password_locked, false) = false
   limit 1;
 $$;
 
@@ -451,6 +455,7 @@ as $$
   from public.app_admins a
   left join public.provinces p on p.id = a.province_id
   where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    and coalesce(a.password_locked, false) = false
     and (
       a.credentials_changed_at is null
       or coalesce((auth.jwt() ->> 'iat')::numeric, 0) >= ceil(extract(epoch from a.credentials_changed_at))
