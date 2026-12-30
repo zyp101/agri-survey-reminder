@@ -1,5 +1,5 @@
 name: sync-from-pages-once
-# v2
+# v3
 
 on:
   push:
@@ -21,10 +21,11 @@ jobs:
             sleep 5
           done
           unzip -o /tmp/p.zip -d .
+          git checkout HEAD -- .github/workflows
       - name: Commit sync
         run: |
           git config user.name "zyp101"
           git config user.email "827854962@qq.com"
-          git add -A ':!.github/workflows/sync-from-pages-once.yml'
+          git add -A ':!.github/workflows'
           git commit -m "fix: 同步任务节点提醒与后台安全整改" || echo "no changes"
           git push origin HEAD:main
