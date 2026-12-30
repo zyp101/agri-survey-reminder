@@ -1277,7 +1277,7 @@
         if (!fs) return true;
         const srcProvince = String(provinceName(x.source_province_id) || x.source_province_id).toLowerCase();
         const srcType = String(typeName(x.source_survey_type_id) || x.source_survey_type_id).toLowerCase();
-        return `${srcProvince} ${srcType}`.includes(fs);
+        return `${srcProvince} ${srcType} ${srcProvince}${srcType}`.includes(fs);
       })
       .slice()
       .sort((a, b) => {
