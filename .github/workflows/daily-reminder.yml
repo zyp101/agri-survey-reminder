@@ -8,6 +8,10 @@ on:
         required: false
         default: false
         type: boolean
+  schedule:
+    # 兜底与补发：北京时间 07:30、09:00（GitHub Actions 使用 UTC）
+    - cron: "30 23 * * *"
+    - cron: "0 1 * * *"
 
 permissions:
   contents: read

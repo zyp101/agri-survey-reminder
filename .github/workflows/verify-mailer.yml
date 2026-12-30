@@ -1,0 +1,45 @@
+name: Send Subscription Verification Emails
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每 5 分钟检查一次待验证订阅；GitHub Actions 计划任务可能有几分钟延迟
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: subscription-verification-mailer
+  cancel-in-progress: false
+
+jobs:
+  verify-mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt
+
+      - name: Send pending subscription verification emails
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          EMAIL_PROVIDER: qq_smtp
+          SMTP_HOST: smtp.qq.com
+          SMTP_PORT: "465"
+          SMTP_USER: ${{ secrets.QQ_SMTP_USER }}
+          SMTP_PASS: ${{ secrets.QQ_SMTP_PASS }}
+          SMTP_SENDER_NAME: 统计调查任务提醒
+          SMTP_BATCH_SIZE: "15"
+          SMTP_BATCH_INTERVAL_SECONDS: "180"
+          PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
+        run: python -m agri_reminder.verification
