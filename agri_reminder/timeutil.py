@@ -90,10 +90,34 @@ def effective_dates(
 def effective_deadline_md(
     task: dict, schedule: dict | None, mode: str = "city_first"
 ) -> str | None:
+    """兼容旧调用：返回到期日字符串，不参与跨周期择优。"""
     city_md, province_md = effective_dates(task, schedule, mode)
     if mode == "province_first":
         return province_md or city_md
     return city_md or province_md
+
+
+def next_deadline(
+    task: dict, schedule: dict | None, today: date, mode: str = "city_first"
+) -> tuple[date | None, str | None]:
+    """返回市县、省级两个节点中最近的下一次到期日和类型。
+
+    不能只固定取市县日期：当市县节点刚过、省级节点尚未到时，
+    固定取市县会把下一次期限滚到明年，漏掉当前周期的省级截止日。
+    """
+    city_md, province_md = effective_dates(task, schedule, mode)
+    candidates: list[tuple[date, str]] = []
+    for stage, md in (("city", city_md), ("province", province_md)):
+        if not md:
+            continue
+        occurrence = next_occurrence(md, today)
+        if occurrence is not None:
+            candidates.append((occurrence, stage))
+    if not candidates:
+        return None, None
+    # 同一天截止时优先显示市县节点（与原有展示习惯一致）。
+    candidates.sort(key=lambda item: (item[0], 0 if item[1] == "city" else 1))
+    return candidates[0]
 
 
 def is_exempt(task: dict, schedule: dict | None) -> bool:

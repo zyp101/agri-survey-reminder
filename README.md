@@ -90,7 +90,7 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 
 规则：
 - 每个省份最多一个录入员账号；已创建过的省份在列表中标记“已创建”，不能重复创建；
-- 初始密码由管理员创建时设置（6–72 位，建议 8 位以上），系统不再使用固定默认密码；
+- 初始密码由管理员创建时设置（8–72 位，不能使用 123456、12345678 等常见弱密码）；系统不再使用固定默认密码；
 - 录入员只能新增、修改、停用、删除本省任务库和本省任务继承关系；可查看其他省份任务用于选择继承来源，但数据库 RLS 会拒绝写入其他省份；
 - 录入员不能管理业务、省份、订阅者、发送记录和账号管理；
 - 录入员账号的登录邮箱由系统内部映射为 `clerk<省代码>@zyp101.github.io`，仅用于 Supabase 登录，不对外发送邮件；
@@ -145,7 +145,7 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - `SMTP_SENDER_NAME`、`SMTP_REPLY_TO`
 - `SMTP_BATCH_SIZE`（默认 `15`，范围 1–100）、`SMTP_BATCH_INTERVAL_SECONDS`（默认 `180`，范围 0–3600）
 - `MAX_DAILY_EMAILS`（默认 `200`，上限 `300`）
-- `REMINDER_DEADLINE_MODE`：`city_first`（默认，优先市县时间，没有则省级）或 `province_first`
+- `REMINDER_DEADLINE_MODE`：保留兼容（`city_first` / `province_first`）；展示和提醒统一同时计算市县、省级两个截止节点，取最近的下一次到期日，市县已过而省级未到时继续按省级节点提醒
 - `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等外部心跳监控的 ping URL（不配置不影响项目内自动监控）
 - `PAGES_REPO`（默认 `zyp101/zyp101.github.io`）、`PAGES_BRANCH`（默认 `main`）
 - 可选 Brevo 备用通道：`BREVO_API_KEY`、`BREVO_SENDER_EMAIL`、`BREVO_SENDER_NAME`、`BREVO_REPLY_TO`（仅在 `EMAIL_PROVIDER=brevo` 时使用）

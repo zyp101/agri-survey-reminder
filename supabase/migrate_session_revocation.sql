@@ -122,8 +122,11 @@ begin
   if v_username = '' then
     raise exception '请选择要重置密码的录入员账号';
   end if;
-  if char_length(v_password) < 6 or char_length(v_password) > 72 then
-    raise exception '新密码长度需在 6 到 72 位之间';
+  if char_length(v_password) < 8 or char_length(v_password) > 72 then
+    raise exception '新密码长度需在 8 到 72 位之间';
+  end if;
+  if lower(v_password) in ('123456', '12345678', '123456789', 'password', '11111111', '88888888', '87654321') then
+    raise exception '不能使用常见弱密码，请设置更复杂的密码';
   end if;
 
   select a.email, a.username, a.province_id, p.name as province_name

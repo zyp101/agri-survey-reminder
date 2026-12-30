@@ -31,8 +31,11 @@ begin
     raise exception '请选择要分配录入员账号的省份';
   end if;
 
-  if char_length(v_password) < 6 or char_length(v_password) > 72 then
-    raise exception '初始密码长度需在 6 到 72 位之间';
+  if char_length(v_password) < 8 or char_length(v_password) > 72 then
+    raise exception '初始密码长度需在 8 到 72 位之间';
+  end if;
+  if lower(v_password) in ('123456', '12345678', '123456789', 'password', '11111111', '88888888', '87654321') then
+    raise exception '不能使用常见弱密码，请设置更复杂的密码';
   end if;
 
   select p.name, public.province_region_code(p.code)
@@ -136,8 +139,11 @@ begin
   if v_username = '' then
     raise exception '请选择要重置密码的录入员账号';
   end if;
-  if char_length(v_password) < 6 or char_length(v_password) > 72 then
-    raise exception '新密码长度需在 6 到 72 位之间';
+  if char_length(v_password) < 8 or char_length(v_password) > 72 then
+    raise exception '新密码长度需在 8 到 72 位之间';
+  end if;
+  if lower(v_password) in ('123456', '12345678', '123456789', 'password', '11111111', '88888888', '87654321') then
+    raise exception '不能使用常见弱密码，请设置更复杂的密码';
   end if;
 
   select a.email, a.username, a.province_id, p.name as province_name
@@ -164,7 +170,12 @@ begin
          updated_at = now()
    where id = v_user_id;
 
-  -- 使该账号此前的登录会话失效
+  update public.app_admins
+     set credentials_changed_at = now()
+   where role = 'clerk'
+     and lower(coalesce(username, '')) = v_username;
+
+  -- 使该账号此前的登录会话失效；配合 iat 校验，旧 access token 立即失效
   delete from auth.sessions where user_id = v_user_id;
 
   return jsonb_build_object(

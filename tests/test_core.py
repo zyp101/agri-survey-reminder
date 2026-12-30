@@ -120,6 +120,34 @@ class TaskLogicTests(unittest.TestCase):
         self.assertIn("取消订阅：https://zyp101.github.io/unsubscribe.html?token=abc", text)
         self.assertIn("早稻产量预计", html)
 
+    def test_staged_deadline_uses_upcoming_province_after_city_passed(self):
+        task = {
+            "id": 161,
+            "table_no": "",
+            "name": "四季度主要畜禽监测",
+            "content": "市县上报：12月26日-12月30日；省级上报：1月3日前",
+            "period": "季报",
+            "unit": "总队",
+            "exempt": False,
+            "default_city_md": "12-30",
+            "default_province_md": "01-03",
+            "sort_order": 1,
+            "active": True,
+        }
+        # 市县节点刚过、省级节点未到：应继续按省级节点提醒。
+        views = build_task_views([task], {}, date(2026, 12, 31))
+        urgent, nonurgent, exempt = split_views(views)
+        self.assertEqual(len(urgent), 1)
+        self.assertEqual(urgent[0]["deadline"], date(2027, 1, 3))
+        self.assertEqual(urgent[0]["deadline_stage"], "province")
+        self.assertEqual(urgent[0]["days_left"], 3)
+
+        # 市县节点当天，仍优先按市县节点。
+        views_same_day = build_task_views([task], {}, date(2026, 12, 30))
+        urgent_same_day, _, _ = split_views(views_same_day)
+        self.assertEqual(urgent_same_day[0]["deadline"], date(2026, 12, 30))
+        self.assertEqual(urgent_same_day[0]["deadline_stage"], "city")
+
     def test_render_escapes_table_no_once(self):
         views = build_task_views([{**self.tasks[0], "table_no": "A&B<1>"}], {}, date(2026, 7, 18))
         urgent, nonurgent, exempt = split_views(views)

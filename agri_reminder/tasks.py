@@ -5,9 +5,8 @@ from datetime import date
 
 from .timeutil import (
     effective_dates,
-    effective_deadline_md,
     is_exempt,
-    next_occurrence,
+    next_deadline,
 )
 
 WINDOW_DAYS = 90
@@ -37,6 +36,7 @@ def build_task_views(
             "province_md": province_md,
             "exempt": is_exempt(task, schedule),
             "deadline": None,
+            "deadline_stage": None,
             "days_left": None,
             "urgent": False,
         }
@@ -45,13 +45,13 @@ def build_task_views(
             views.append(item)
             continue
 
-        deadline_md = effective_deadline_md(task, schedule, deadline_mode)
-        deadline = next_occurrence(deadline_md, today)
+        deadline, deadline_stage = next_deadline(task, schedule, today, deadline_mode)
         if not deadline:
             continue
         days_left = (deadline - today).days
         if 0 <= days_left <= window_days:
             item["deadline"] = deadline
+            item["deadline_stage"] = deadline_stage
             item["days_left"] = days_left
             item["urgent"] = days_left <= URGENT_DAYS
             item["kind"] = "urgent" if item["urgent"] else "upcoming"

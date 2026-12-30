@@ -39,6 +39,7 @@ def _view_html(view: dict) -> str:
     date_text = format_date_cn(view.get("deadline"))
     city_text = format_md_cn(view.get("city_md"))
     province_text = format_md_cn(view.get("province_md"))
+    stage_label = "省级" if view.get("deadline_stage") == "province" else "市县"
     badge = _badge_class(days_left)
     color = "#d93025" if badge == "urgent" else ("#e37400" if badge == "warning" else "#1a73e8")
     meta = " · ".join(x for x in [period, unit] if x)
@@ -48,7 +49,7 @@ def _view_html(view: dict) -> str:
       <div style="font-size:16px;font-weight:700;color:#111827;margin-bottom:4px">{name}</div>
       {f'<div style="font-size:14px;color:#374151;margin-bottom:6px">{content}</div>' if content else ''}
       <div style="font-size:13px;color:#4b5563;line-height:1.7">
-        截止日期：{escape(date_text)}<br>
+        截止日期：{escape(date_text)}（最近节点：{stage_label}）<br>
         市县上报：{escape(city_text)}　省级上报：{escape(province_text)}
         {f'<br>{escape(meta)}' if meta else ''}
         {f'<br>备注：{note}' if note else ''}
@@ -152,7 +153,8 @@ def render_email(
             task = view["task"]
             text_lines.append(
                 f"- {task.get('table_no') or ''} {task.get('name') or ''}："
-                f"{format_date_cn(view.get('deadline'))}（{_days_label(view['days_left'])}）"
+                f"{format_date_cn(view.get('deadline'))}"
+                f"（{('省级' if view.get('deadline_stage') == 'province' else '市县')}节点，{_days_label(view['days_left'])}）"
             )
         text_lines.append("")
     if kind in ("weekly", "urgent_weekly") and exempt:

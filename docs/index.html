@@ -347,12 +347,14 @@
       const cityMd = task.default_city_md || null;
       const provinceMd = task.default_province_md || null;
       const exempt = Boolean(task.exempt);
+      const primaryMd = cityMd || provinceMd;
+      const primaryParsed = parseMd(primaryMd);
       const base = {
         task, cityMd, provinceMd, exempt,
         table_no: task.table_no || '', name: task.name || '', content: task.content || '',
         period: task.period || '', unit: task.unit || '', note: '',
-        deadline: null, days_left: null, month: 0, passed_this_year: false,
-        kind: 'unknown', dateMd: null
+        deadline: null, deadlineStage: null, days_left: null, month: 0,
+        passed_this_year: false, next_cycle: false, kind: 'unknown', dateMd: null
       };
       if (exempt) {
         base.kind = 'exempt';
@@ -360,22 +362,34 @@
         out.push(base);
         continue;
       }
-      const dateMd = cityMd || provinceMd;
-      const parsed = parseMd(dateMd);
-      if (!parsed) {
+      if (!primaryParsed) {
         base.kind = 'unknown';
         base.month = 0;
         out.push(base);
         continue;
       }
+      base.month = primaryParsed.month;
+      // 市县、省级两个节点分别计算下一次日期，取最近的一个，避免市县已过、省级未到时漏提醒。
+      const cityNext = cityMd ? nextOccurrence(cityMd, today) : null;
+      const provinceNext = provinceMd ? nextOccurrence(provinceMd, today) : null;
+      let deadline = null, deadlineStage = null, dateMd = null;
+      if (cityNext && (!provinceNext || cityNext <= provinceNext)) {
+        deadline = cityNext; deadlineStage = 'city'; dateMd = cityMd;
+      } else if (provinceNext) {
+        deadline = provinceNext; deadlineStage = 'province'; dateMd = provinceMd;
+      }
+      if (!deadline) {
+        base.kind = 'unknown';
+        out.push(base);
+        continue;
+      }
       base.dateMd = dateMd;
-      base.month = parsed.month;
-      const deadline = nextOccurrence(dateMd, today);
-      if (!deadline) continue;
+      base.deadlineStage = deadlineStage;
       const days = Math.round((deadline - today) / 86400000);
       base.deadline = deadline;
       base.days_left = days;
-      base.passed_this_year = parsed.month < todayMonth || (parsed.month === todayMonth && parsed.day < todayDay);
+      base.passed_this_year = primaryParsed.month < todayMonth || (primaryParsed.month === todayMonth && primaryParsed.day < todayDay);
+      base.next_cycle = base.passed_this_year && days > 30;
       if (days === 0) base.kind = 'urgent';
       else if (days <= 7) base.kind = 'urgent';
       else if (days <= 30) base.kind = 'warning';
@@ -387,10 +401,8 @@
       if (!a.deadline && !b.deadline) return (a.task.sort_order || 100) - (b.task.sort_order || 100);
       if (!a.deadline) return 1;
       if (!b.deadline) return -1;
-      const ad = parseMd(a.dateMd), bd = parseMd(b.dateMd);
-      const am = ad ? ad.month * 100 + ad.day : 9999;
-      const bm = bd ? bd.month * 100 + bd.day : 9999;
-      if (am !== bm) return am - bm;
+      const diff = a.deadline - b.deadline;
+      if (diff !== 0) return diff;
       return (a.task.sort_order || 100) - (b.task.sort_order || 100);
     });
     return out;
@@ -400,7 +412,7 @@
     if (v.kind === 'exempt') return '免报';
     if (!v.deadline || v.days_left == null) return '未设时间';
     if (v.days_left === 0) return '今天截止';
-    if (v.passed_this_year) return `距下次 ${v.days_left} 天`;
+    if (v.next_cycle) return `距下次 ${v.days_left} 天`;
     return `剩余 ${v.days_left} 天`;
   }
 
@@ -416,7 +428,7 @@
     if (v.kind === 'unknown' || !v.deadline) return '未设时间';
     if (v.days_left === 0) return '今天截止';
     if (v.days_left <= 7) return '紧急';
-    if (v.passed_this_year) return '下一年度';
+    if (v.next_cycle) return '下一年度';
     if (v.days_left <= 30) return '即将到期';
     return '年度任务';
   }
@@ -438,10 +450,11 @@
     } else if (!v.deadline) {
       datesHtml = '<div class="dates">尚未设置上报时间</div>';
     } else {
-      const yearTag = v.passed_this_year ? '<span class="deadline-year">本年度期限已过，按下一周期计算</span>' : '';
+      const yearTag = v.next_cycle ? '<span class="deadline-year">本年度期限已过，按下一周期计算</span>' : '';
+      const stageLabel = v.deadlineStage === 'province' ? '省级' : '市县';
       datesHtml = `<div class="dates">
         <div class="deadline-line">
-          <strong>${v.passed_this_year ? '下次期限' : '上报期限'}：</strong>${esc(formatDateCN(v.deadline))}
+          <strong>${v.next_cycle ? '下次期限' : `上报期限（${stageLabel}节点）`}：</strong>${esc(formatDateCN(v.deadline))}
           <span class="deadline-days ${daysClass(v)}">${esc(daysText(v))}</span>
         </div>
         ${yearTag}
