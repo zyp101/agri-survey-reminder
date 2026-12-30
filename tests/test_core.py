@@ -117,7 +117,10 @@ class TaskLogicTests(unittest.TestCase):
         self.assertIn("安徽省", subject)
         self.assertIn("unsubscribe.html?token=abc", html)
         self.assertIn("取消订阅", html)
-        self.assertIn("取消订阅：https://zyp101.github.io/unsubscribe.html?token=abc", text)
+        self.assertIn(
+            "取消订阅（点击并确认后仅取消该业务订阅）：https://zyp101.github.io/unsubscribe.html?token=abc",
+            text,
+        )
         self.assertIn("早稻产量预计", html)
 
     def test_staged_deadline_uses_upcoming_province_after_city_passed(self):

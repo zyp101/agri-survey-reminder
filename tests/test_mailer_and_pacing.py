@@ -268,5 +268,44 @@ class ReminderPacingTests(unittest.TestCase):
         self.assertEqual(bounced[0]["failure_count"], 1)
 
 
+class BrevoAndVerificationTests(unittest.TestCase):
+    def test_brevo_429_raises_rate_limit_without_retry(self):
+        from agri_reminder.brevo import BrevoClient
+
+        class FakeResponse:
+            status_code = 429
+            text = "rate limit exceeded"
+            headers = {}
+
+            def json(self):
+                return {}
+
+        with patch("agri_reminder.brevo.requests.post", return_value=FakeResponse()) as post, patch(
+            "agri_reminder.brevo.time.sleep"
+        ) as sleep:
+            client = BrevoClient(api_key="test-key", sender_email="sender@example.com")
+            with self.assertRaises(RateLimitError):
+                client.send(
+                    to_email="reader@example.com",
+                    subject="测试",
+                    html_content="<p>测试</p>",
+                )
+        self.assertEqual(post.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_verification_email_contains_confirm_link(self):
+        from agri_reminder.render import render_verification_email
+
+        subject, html, text = render_verification_email(
+            province_name="安徽省",
+            survey_type_name="农村调查",
+            confirm_url="https://zyp101.github.io/verify.html?token=abc",
+        )
+        self.assertIn("请验证", subject)
+        self.assertIn("verify.html?token=abc", html)
+        self.assertIn("verify.html?token=abc", text)
+        self.assertIn("24", html)
+
+
 if __name__ == "__main__":
     unittest.main()

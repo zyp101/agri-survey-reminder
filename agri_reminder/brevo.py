@@ -7,6 +7,7 @@ from typing import Any
 import requests
 
 from .config import get_env, load_env
+from .mailer import RateLimitError
 
 
 class BrevoError(RuntimeError):
@@ -87,7 +88,10 @@ class BrevoClient:
                 return str(data.get("messageId") or "")
 
             message = f"Brevo 返回 {resp.status_code}: {resp.text[:800]}"
-            if resp.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
+            if resp.status_code == 429:
+                # 429 表示 API 限流：立即交给上层停止当天剩余发送，不重试。
+                raise RateLimitError(message, resp.status_code)
+            if resp.status_code in (500, 502, 503, 504) and attempt < self.max_retries:
                 retry_after = resp.headers.get("Retry-After")
                 try:
                     wait = float(retry_after) if retry_after else float(2 ** attempt)

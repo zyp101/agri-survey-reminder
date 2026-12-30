@@ -1,4 +1,4 @@
--- 由 tools/export_legacy_excel.py 从 2026年农业调查任务标准时间表.xlsx 的「农业2」导出
+-- ============================================================\r\n-- 【已归档，请勿重跑】历史迁移/脚本，仅作记录保留。\r\n-- 现行唯一初始化/结构收敛脚本：supabase/init_current.sql\r\n-- 重跑旧迁移可能覆盖现行权限、订阅验证或约束配置，导致越权或功能回退。\r\n-- ============================================================\r\n\r\n-- 由 tools/export_legacy_excel.py 从 2026年农业调查任务标准时间表.xlsx 的「农业2」导出
 -- 安徽 2026 年度任务，日期转为 MM-DD；只用于初始化 Supabase。
 
 insert into public.provinces (id, name, code, active, sort_order) values

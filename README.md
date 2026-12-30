@@ -4,7 +4,7 @@
 
 - **GitHub Pages**：任务展示页、管理员后台、退订页；
 - **Supabase**：PostgreSQL 数据库、管理员登录与 RLS 权限；
-- **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；
+- **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的提醒工作流，由 cron-job.org 每天北京时间 07:00 触发，并增加 GitHub schedule 每日 07:30、09:00 兜底与补发；另有一个每 5 分钟运行的验证邮件工作流处理新订阅邮箱验证；
 - **QQ 邮箱 SMTP**：通过 QQ 邮箱授权码直发，默认每批 15 封、批次间隔 180 秒，每日上限 200 封；遇到 `550 Sender frequency limited`、`550 IP frequency limited` 等限流错误立即停止当天剩余发送，不连续重试；`BREVO_*` 保留作为可选备用通道（设置 `EMAIL_PROVIDER=brevo` 时启用）。
 
 发送规则：
@@ -18,8 +18,8 @@
 - 8–90 天内到期的任务：**每周汇总一次**（按邮箱哈希分配到周一至周日，分摊发送量）；
 - 每日发送量硬上限默认 **200 封**（`MAX_DAILY_EMAILS` 可调，最高 300），超过后顺延；同一紧急程度和截止天数下，优先发送给最久未收到邮件的订阅者，避免固定偏向低 ID；
 - 默认每 **15 封为一批**，批次之间休息 **180 秒**（可通过 `SMTP_BATCH_SIZE`、`SMTP_BATCH_INTERVAL_SECONDS` 调整）；遇到 QQ 邮箱返回的频率限制错误时立即停止当天剩余发送、不连续重试，已发送记录保留，其余顺延到下一次定时任务；
-- 订阅提交后立即生效，不需要邮箱确认；同一邮箱可按业务分别订阅；
-- 每封提醒邮件底部都带“取消订阅”链接，同时附带 `List-Unsubscribe` 邮件头；打开页面并点击“确认取消订阅”后才会退订；
+- 新订阅提交后先进入 `pending`，系统发送验证邮件，用户点击验证链接（`verify.html?token=...`）后才变为 `active` 并开始接收提醒；同一邮箱可按业务分别订阅；
+- 每封提醒邮件底部都带“取消订阅”链接，同时附带 `List-Unsubscribe` 邮件头；打开页面并点击“确认取消订阅”后仅退订该业务，页面提示“已取消该业务订阅，其他业务订阅仍保留”；
 - 只向 `status=active` 且已提交订阅的有效订阅者发信；明确无效的收件邮箱（如 550 Invalid User / User not found / Mailbox not found）第一次即标记为 `bounced` 停止重试，其他可恢复的收件人错误连续失败 5 次后标记为 `bounced`；
 - 发送失败/达到上限延后/触发限流时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
 - 项目自带心跳监控：每天 09:30、12:30 检查提醒是否正常完成，异常时自动通过 QQ 邮箱通知管理员；
@@ -32,32 +32,24 @@ agri_reminder/
   config.py           # 环境变量、上海时区
   timeutil.py         # MM-DD 年度循环、跨年计算
   tasks.py            # 任务视图、紧急/周报分类
-  render.py           # 邮件 HTML/文本模板
+  render.py           # 邮件 HTML/文本模板（含订阅验证邮件）
   mailer.py           # QQ 邮箱 SMTP 发信客户端（含限流/无效邮箱错误分类）
-  brevo.py            # Brevo API（可选备用通道）
+  brevo.py            # Brevo API（可选备用通道，429 映射为 RateLimitError 限流即停）
   supabase_client.py  # Supabase REST API
   reminder.py         # 每日提醒主任务（默认 200 封配额、分批间隔、限流即停）
+  verification.py     # 待验证新订阅的邮箱验证邮件任务
   monitor.py          # 提醒心跳监控（异常时通过 QQ 邮箱通知管理员）
   build_site.py       # 生成 docs 静态文件
   publish_pages.py    # 通过 GitHub API 发布到 zyp101.github.io
 supabase/
-  schema.sql             # 表、RLS、基础 RPC
-  seed_anhui.sql           # 安徽 66 条任务初始数据
-  migrate_hardening.sql    # 限流、历史确认函数（可重复执行）
-  migrate_survey_types.sql    # 调查业务、全部省份与兵团迁移（可重复执行）
-  migrate_task_inheritance.sql # 单主任务库与任务继承迁移（历史文件；已加初始化标记保护）
-  migrate_inheritance_same_business.sql # 同业务跨省继承约束（历史文件；已加初始化标记保护）
-  migrate_audit_fixes.sql # 审计整改：app_meta、角色/RLS、订阅状态字段、日期与继承触发器
-  migrate_direct_subscribe.sql # 订阅提交即生效（须最后执行；含原子 upsert 与通用返回）
-  migrate_account_management.sql # 后台账号管理 RPC：管理员查看/创建/删除录入员，按省份绑定权限（可重复执行）
-  migrate_clerk_password_reset.sql # 录入员自定义初始密码与管理员重置密码 RPC（可重复执行）
-  migrate_session_revocation.sql # 修改/重置密码后旧 access token 立即失效（可重复执行）
-  migrate_drop_province_schedules.sql # 清理已废弃的分省时间覆盖表（可重复执行）
+  init_current.sql    # 唯一现行初始化/结构收敛脚本（幂等，可重复执行）
+  archive/            # 已归档的历史迁移/种子，仅作记录，标注“不要重跑”
 web/
-  index.html          # 展示 + 分省订阅
+  index.html          # 展示 + 分省订阅（无有效任务库时禁用订阅按钮）
   admin.html          # 管理后台
-  unsubscribe.html    # 取消订阅页
-docs/                 # 构建产物（首页/后台/退订 + config.js + data.json + data.js）
+  unsubscribe.html    # 取消订阅页（点击确认后仅退订本业务）
+  verify.html         # 新订阅邮箱验证页
+docs/                 # 构建产物（首页/后台/退订/验证 + config.js + data.json + data.js）
 data/seed_anhui.json  # 无 Supabase 配置时的本地预览兜底
 tests/test_core.py    # 日期、提醒分类、渲染测试
 tests/test_mailer_and_pacing.py # QQ SMTP 错误分类、分批间隔、限流即停、无效邮箱清理测试
@@ -66,19 +58,9 @@ tests/test_mailer_and_pacing.py # QQ SMTP 错误分类、分批间隔、限流�
 ## 一、Supabase 初始化（只做一次）
 
 1. 新建一个 Supabase 项目（免费版即可）。
-2. 打开 SQL Editor，依次执行：
-   - `supabase/schema.sql`
-   - `supabase/seed_anhui.sql`
-   - `supabase/migrate_hardening.sql`
-   - `supabase/migrate_survey_types.sql`（业务类型、32 个省级行政区及兵团）
-   - `supabase/migrate_task_inheritance.sql`（主任务库与任务继承表）
-   - `supabase/migrate_inheritance_same_business.sql`（清理跨业务继承，统一为同业务跨省继承，并添加数据库约束）
-   - `supabase/migrate_audit_fixes.sql`（角色、RLS、订阅状态字段、日期与继承循环校验）
-   - `supabase/migrate_direct_subscribe.sql`（订阅改为提交即生效，无需确认）
-   - `supabase/migrate_account_management.sql`（后台查看账号、管理员创建/删除录入员账号 RPC）
-   - `supabase/migrate_clerk_password_reset.sql`（录入员创建时自定义初始密码、管理员重置密码 RPC，须在账号管理之后执行）
-   - `supabase/migrate_session_revocation.sql`（密码修改/重置后旧 access token 立即失效，须在密码重置迁移之后执行）
-   - `supabase/migrate_drop_province_schedules.sql`（清理已废弃的 `province_schedules` 表；新库可跳过）
+2. 打开 SQL Editor，只执行当前唯一的初始化/结构收敛脚本：
+   - `supabase/init_current.sql`（幂等，会创建全部表、索引、约束、RLS、RPC、触发器和省份/业务字典；已有项目也可重复执行以对齐结构）
+   - **不要重跑** `supabase/archive/` 下的历史迁移；这些文件已归档并标注“不要重跑”。
 3. 在 Authentication → Users 中创建 **管理员** 账号（邮箱 + 密码）；勾选 **Auto Confirm User**，并在 Authentication → Sign In / Up 中关闭公开注册。
 4. 在 SQL Editor 中把管理员邮箱写入 `app_admins`（默认角色 admin）：
 
@@ -107,9 +89,9 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - 订阅者邮箱只有管理员（admin）可读；录入员（clerk）不可读订阅者和发送日志；
 - 录入员可以查看全部任务，但只能新增/修改/删除本省任务和本省任务继承关系；不能新增/修改业务与省份；
 - 管理后台登录后必须在 `app_admins` 中且角色有效；
-- 订阅提交后立即生效，不做邮箱确认，RPC 统一返回 `subscribed`，不暴露邮箱是否已订阅；
+- 新订阅提交后状态为 `pending`，不暴露邮箱是否已订阅；系统发送验证邮件，用户点击验证链接后由 `confirm_task_reminder` 置为 `active`，未验证邮箱不会收到提醒；
 - 订阅 RPC 内置限流：同一邮箱每小时最多 3 次、同一 IP 每小时最多 20 次；
-- 每封提醒邮件底部附带随机 UUID 取消订阅链接；打开退订页后需点击“确认取消订阅”，随后调用 `unsubscribe_by_token` 完成退订。
+- 每封提醒邮件底部附带随机 UUID 取消订阅链接；打开退订页后需点击“确认取消订阅”，仅取消该业务订阅，其他业务订阅保留。
 
 ## 二、QQ 邮箱 SMTP 配置（默认发信通道）
 
@@ -177,9 +159,11 @@ py -3 -m agri_reminder.monitor --dry-run
 
 代码放在独立公开仓库 `zyp101/agri-survey-reminder`，与“农情观察”等其他项目完全分开。
 
-仓库内 `.github/workflows/daily-reminder.yml`（提醒主任务）和 `.github/workflows/monitor-heartbeat.yml`（心跳监控）：
+仓库内 `.github/workflows/daily-reminder.yml`（提醒主任务）、`.github/workflows/verify-mailer.yml`（订阅验证邮件）和 `.github/workflows/monitor-heartbeat.yml`（心跳监控）：
 
-- 只监听 `workflow_dispatch`（手动/外部触发），不依赖 GitHub 自带的 schedule（自带 cron 可能延迟）；监控工作流额外保留 GitHub schedule 作为兜底（北京时间 09:35、12:35），与 cron-job.org 的 09:30、12:30 触发互补，重复检查是幂等的；
+- 提醒主任务保留 `workflow_dispatch`（手动/外部触发），并增加 GitHub schedule 每日 **07:30、09:00（北京时间）** 作为兜底与补发；cron-job.org 仍在 07:00 触发一次；
+- 验证邮件工作流每 5 分钟运行一次（GitHub schedule，可能有几分钟延迟），处理 `confirm_email_sent_at is null` 且未过期的待验证订阅；如需更快可再用 cron-job.org 每 5 分钟触发 `verify-mailer.yml/dispatches`；
+- 监控工作流额外保留 GitHub schedule 作为兜底（北京时间 09:35、12:35），与 cron-job.org 的 09:30、12:30 触发互补，重复检查是幂等的；
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
 - 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
@@ -224,20 +208,20 @@ Token 权限要求：
   - **录入员（clerk）**：用户名 = 省份代码（如 34），初始密码由管理员创建账号时设置；只能维护本省任务库与本省任务继承、修改密码；业务和省份只读（用于任务选择），看不到订阅者、发送记录和账号管理；
 - **调查业务**：管理员新增/编辑/启停/删除调查业务（如农业调查、农村调查）；
 - **省份管理**：管理员维护全部省份及新疆生产建设兵团，启用/停用/删除；停用业务或省份前会提示受影响的有效订阅者数量；列表“序号”显示行政区划代码前两位（如安徽省 34、新疆生产建设兵团 66），点击“序号”表头可切换升序/降序；
-- **任务库**：先选择省份和业务；有自有任务时显示并可编辑；无自有任务但配置了继承时，直接显示继承来的任务，可直接在本省编辑、启用/停用或删除（首次操作会复制为本省独立任务库并解除继承关系，不影响来源省）；
-- **任务继承**：目标省份 + 目标业务只能继承另一个省份的同一业务（来源业务固定同目标业务），不能继承自己，也不能形成循环继承；下方列表显示已有继承关系，可筛选、编辑或删除；
-- **订阅者**：管理员查看全部订阅状态（含业务列、失败次数、最近发送时间），支持删除订阅记录；`bounced` 表示连续失败已暂停；
+- **任务库**：先选择省份和业务；有启用中的自有任务时显示并可编辑；无自有任务但配置了继承时，直接显示继承来的任务，可直接在本省编辑、启用/停用或删除（首次操作会复制为本省独立任务库并解除继承关系，不影响来源省）；本省自有任务全部停用但有有效继承时，列表会同时显示“本省停用任务（可操作）”与“当前继承生效任务（只读）”；新建任务自动生成排序号；
+- **任务继承**：目标省份 + 目标业务只能继承另一个省份的同一业务（来源业务固定同目标业务），不能继承自己，也不能形成循环继承；下方列表显示已有继承关系，可按目标省份、目标业务及“被继承省份 / 业务”搜索筛选、编辑或删除；来源省外键为删除限制（RESTRICT），被其他省份继承的省份不能直接删除；
+- **订阅者**：管理员查看全部订阅状态（含业务列、失败次数、最近发送时间），支持删除订阅记录；`pending` 表示待邮箱验证，`active` 表示订阅生效，`bounced` 表示连续失败已暂停；
 - **发送记录**：管理员查看最近发送日志（含业务列）；
-- **账号管理**：管理员按省份创建录入员并设置初始密码，可重置录入员密码或删除录入员账号；
+- **账号管理**：管理员按省份创建录入员并设置初始密码，可重置录入员密码或删除录入员账号；账号列表显示“已锁定（需重置密码）”状态，重置密码后自动解锁；
 - **修改密码**：登录后点击顶部“修改密码”（录入员忘记密码可由管理员在“账号管理”中重置）。
 
 订阅流程：
 
-- 用户在首页先选择业务和省份，再提交邮箱；
-- 提交后立即生效，无需邮箱确认；
-- 同一邮箱可按业务分别订阅；再次提交可更换省份；
-- 每封提醒邮件底部都带“取消订阅”链接，打开页面并点击“确认取消订阅”后才会退订；
-- 管理后台看到的 `active` 表示订阅生效，`unsubscribed` 表示已取消订阅，`bounced` 表示连续失败已暂停发送。
+- 用户在首页先选择业务和省份，再提交邮箱；业务和省份下拉框保持联动；没有有效任务库的省/业务组合会置灰订阅按钮并提示“该业务暂未配置任务”；
+- 提交后状态为 `pending`，需前往邮箱点击验证链接，验证成功后才变为 `active` 并开始接收提醒；
+- 同一邮箱可按业务分别订阅；再次提交可更换省份（更换省份也需重新验证，验证前保留原订阅状态）；
+- 每封提醒邮件底部都带“取消订阅”链接，打开页面并点击“确认取消订阅”后仅退订该业务，页面提示“已取消该业务订阅，其他业务订阅仍保留”；
+- 管理后台看到的 `pending` 表示待验证，`active` 表示订阅生效，`unsubscribed` 表示已取消订阅，`bounced` 表示连续失败已暂停发送。
 
 ## 七、GitHub 安全设置
 
@@ -250,4 +234,4 @@ Token 权限要求：
 
 ## 八、初始数据
 
-`supabase/seed_anhui.sql` 保留作为安徽省 66 条任务的初始种子；日常维护直接通过管理后台写入数据库。
+`supabase/init_current.sql` 只创建结构和省份/业务字典；安徽省农业调查/农村调查任务数据在数据库中在线维护。历史任务种子 `supabase/archive/seed_anhui.sql` 仅作记录，不要重跑。

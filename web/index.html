@@ -158,8 +158,9 @@
       <input id="honeypot" name="website" type="text" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true">
     </form>
     <div id="subscribeMsg" class="msg"></div>
+    <div id="subAvailabilityHint" class="msg" style="margin-top:8px"></div>
     <div class="hint">
-      提交后立即生效，无需邮箱确认；每次提醒邮件底部都附带取消订阅链接，可随时取消。订阅后：7 天内截止的紧急任务每日提醒；8–90 天内任务每周汇总一次。请只填写本人邮箱。
+      提交后需前往邮箱点击验证链接才能订阅成功；验证成功后，7 天内截止的紧急任务每日提醒，8–90 天内任务每周汇总一次。每次提醒邮件底部都附带取消订阅链接，点击并确认后仅取消该业务订阅，其他业务订阅仍保留。请只填写本人邮箱。
     </div>
   </div>
 
@@ -311,6 +312,32 @@
     if (state.selectedProvince != null) {
       $('provinceSelect').value = String(state.selectedProvince);
       $('subProvince').value = String(state.selectedProvince);
+    }
+    updateSubscribeAvailability();
+  }
+
+  function updateSubscribeAvailability() {
+    const btn = $('subscribeBtn');
+    const hint = $('subAvailabilityHint');
+    if (!btn || !hint) return;
+    const surveyTypeId = Number(($('subSurveyType') || {}).value || 0);
+    const provinceId = Number(($('subProvince') || {}).value || 0);
+    btn.textContent = '提交订阅';
+    if (!surveyTypeId || !provinceId) {
+      btn.disabled = false;
+      hint.textContent = '';
+      hint.className = 'msg';
+      return;
+    }
+    const library = resolveLibrary(provinceId, surveyTypeId);
+    if (!library.tasks.length) {
+      btn.disabled = true;
+      hint.textContent = '该业务暂未配置任务';
+      hint.className = 'msg err';
+    } else {
+      btn.disabled = false;
+      hint.textContent = '';
+      hint.className = 'msg';
     }
   }
 
@@ -615,6 +642,11 @@
     if (!email) return setSubscribeMsg('请输入邮箱。', false);
     if (!surveyTypeId) return setSubscribeMsg('请选择订阅业务。', false);
     if (!provinceId) return setSubscribeMsg('请选择订阅省份。', false);
+    if (!resolveLibrary(provinceId, surveyTypeId).tasks.length) {
+      setSubscribeMsg('该业务暂未配置任务，暂不可订阅。', false);
+      updateSubscribeAvailability();
+      return;
+    }
     if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) {
       return setSubscribeMsg('订阅服务尚未配置（缺少 Supabase 配置）。', false);
     }
@@ -639,13 +671,12 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
-      setSubscribeMsg('提交成功，提醒将发送至该邮箱。如需取消，点击每封提醒邮件底部的“取消订阅”链接即可。', true);
+      setSubscribeMsg('提交成功，请前往邮箱点击验证链接完成订阅；验证成功后才会开始收到提醒。', true);
       $('subEmail').value = '';
     } catch (err) {
       setSubscribeMsg(err.message || '订阅失败，请稍后重试。', false);
     } finally {
-      btn.disabled = false;
-      btn.textContent = '提交订阅';
+      updateSubscribeAvailability();
     }
   }
 
@@ -654,24 +685,28 @@
       state.selectedSurveyType = Number(e.target.value);
       $('subSurveyType').value = e.target.value;
       state.activeMonth = 'all';
+      updateSubscribeAvailability();
       render();
     });
     $('subSurveyType').addEventListener('change', (e) => {
       state.selectedSurveyType = Number(e.target.value);
       $('surveyTypeSelect').value = e.target.value;
       state.activeMonth = 'all';
+      updateSubscribeAvailability();
       render();
     });
     $('provinceSelect').addEventListener('change', (e) => {
       state.selectedProvince = Number(e.target.value);
       $('subProvince').value = e.target.value;
       state.activeMonth = 'all';
+      updateSubscribeAvailability();
       render();
     });
     $('subProvince').addEventListener('change', (e) => {
       state.selectedProvince = Number(e.target.value);
       $('provinceSelect').value = e.target.value;
       state.activeMonth = 'all';
+      updateSubscribeAvailability();
       render();
     });
     $('subscribeForm').addEventListener('submit', handleSubscribe);

@@ -273,22 +273,6 @@
       "active": true
     },
     {
-      "id": 139,
-      "province_id": 1,
-      "survey_type_id": 2,
-      "table_no": "A209表",
-      "name": "生猪大县一月份生猪生产调查表",
-      "content": "市县上报：1月26日-1月30日；省级上报：2月3日前",
-      "period": "月报",
-      "table_type": "基层定报表式",
-      "unit": "生猪调查大县(市区)",
-      "exempt": false,
-      "default_city_md": "01-30",
-      "default_province_md": "02-03",
-      "sort_order": 1,
-      "active": true
-    },
-    {
       "id": 165,
       "province_id": 1,
       "survey_type_id": 2,
@@ -1057,6 +1041,22 @@
       "active": true
     },
     {
+      "id": 164,
+      "province_id": 1,
+      "survey_type_id": 2,
+      "table_no": "A308表",
+      "name": "非主要畜禽生产情况",
+      "content": "市县上报：1月20日-2月10日；省级上报：2月15日前",
+      "period": "年报",
+      "table_type": "基层定报表式",
+      "unit": "全部调查县(市区)",
+      "exempt": false,
+      "default_city_md": "02-10",
+      "default_province_md": "02-15",
+      "sort_order": 25,
+      "active": true
+    },
+    {
       "id": 26,
       "province_id": 1,
       "survey_type_id": 1,
@@ -1073,18 +1073,18 @@
       "active": true
     },
     {
-      "id": 164,
+      "id": 139,
       "province_id": 1,
       "survey_type_id": 2,
-      "table_no": "A308表",
-      "name": "非主要畜禽生产情况",
-      "content": "市县上报：1月20日-2月10日；省级上报：2月15日前",
-      "period": "年报",
+      "table_no": "A209表",
+      "name": "生猪大县一月份生猪生产调查表",
+      "content": "市县上报：1月26日-1月30日；省级上报：2月3日前",
+      "period": "月报",
       "table_type": "基层定报表式",
-      "unit": "全部调查县(市区)",
+      "unit": "生猪调查大县(市区)",
       "exempt": false,
-      "default_city_md": "02-10",
-      "default_province_md": "02-15",
+      "default_city_md": "01-30",
+      "default_province_md": "02-03",
       "sort_order": 26,
       "active": true
     },
@@ -2103,5 +2103,5 @@
       "source_survey_type_id": 2
     }
   ],
-  "generated_at": "2026-12-30T19:24:16.973530+00:00"
+  "generated_at": "2026-12-30T21:52:21.473577+00:00"
 }

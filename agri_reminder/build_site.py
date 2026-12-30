@@ -1,4 +1,4 @@
-"""构建 GitHub Pages 静态文件：docs/index.html、admin.html、unsubscribe.html、data.json、config.js。"""
+"""构建 GitHub Pages 静态文件：docs/index.html、admin.html、unsubscribe.html、verify.html、data.json、config.js。"""
 from __future__ import annotations
 
 import json
@@ -84,7 +84,7 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    for name in ("index.html", "admin.html", "unsubscribe.html"):
+    for name in ("index.html", "admin.html", "unsubscribe.html", "verify.html"):
         src = WEB_DIR / name
         if not src.exists():
             raise RuntimeError(f"缺少页面模板：{src}")

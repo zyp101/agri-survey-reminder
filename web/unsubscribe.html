@@ -58,7 +58,7 @@
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
       confirmBtn.classList.add('hidden');
       if (data && data.ok) {
-        setStatus('已成功取消订阅。后续不会再收到该邮箱的任务提醒。', 'ok');
+        setStatus('已取消该业务订阅，其他业务订阅仍保留。', 'ok');
       } else {
         setStatus('链接无效或已经取消订阅。', 'err');
       }

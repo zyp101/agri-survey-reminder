@@ -171,7 +171,7 @@
             <div class="field"><label for="taskPeriod">期别</label><input id="taskPeriod" placeholder="例如：季节报"></div>
             <div class="field"><label for="taskTableType">表式</label><input id="taskTableType" placeholder="例如：基层定报表式"></div>
             <div class="field"><label for="taskUnit">报送单位</label><input id="taskUnit" placeholder="例如：全部调查县（市、区）"></div>
-            <div class="field"><label for="taskSort">排序</label><input id="taskSort" type="number" value="100"></div>
+            <div class="field"><label for="taskSort">排序（新建自动生成）</label><input id="taskSort" type="number" placeholder="保存时自动生成" readonly style="background:#f8fafc;color:#64748b"></div>
           </div>
           <div class="field"><label for="taskContent">调查内容 / 报送内容</label><textarea id="taskContent" placeholder="任务说明"></textarea></div>
           <div class="row">
@@ -184,7 +184,7 @@
             <button type="button" class="secondary" id="taskResetBtn">清空表单</button>
           </div>
         </form>
-        <div class="hint">任务保存到上方选中的“省份 + 业务”任务库。日期只填月日（如 <code>07-20</code>），不要填年份；每年自动循环。提醒和展示会同时计算市县、省级两个截止节点，取最近的下一次到期日；市县期限过后省级期限尚未到时，会继续按省级节点提醒。</div>
+        <div class="hint">任务保存到上方选中的“省份 + 业务”任务库。日期只填月日（如 <code>07-20</code>），不要填年份；每年自动循环。提醒和展示会同时计算市县、省级两个截止节点，取最近的下一次到期日；市县期限过后省级期限尚未到时，会继续按省级节点提醒。新建任务时排序号会自动生成，无需手动填写。</div>
       </div>
       <div class="card">
         <div class="split">
@@ -226,6 +226,7 @@
         <div class="row">
           <div class="field"><label for="inheritFilterProvince">按目标省份筛选</label><select id="inheritFilterProvince"></select></div>
           <div class="field"><label for="inheritFilterType">按目标业务筛选</label><select id="inheritFilterType"></select></div>
+          <div class="field"><label for="inheritFilterSource">搜索被继承省份 / 业务</label><input id="inheritFilterSource" placeholder="例如：安徽 / 农业调查" style="width:220px"></div>
         </div>
         <div class="table-wrap" style="margin-top:10px"><table>
           <thead><tr><th>目标省份</th><th>目标业务</th><th>继承来源</th><th>生效情况</th><th>操作</th></tr></thead>
@@ -257,9 +258,9 @@
     <section id="tab-accounts" class="tab-panel hidden">
       <div class="card">
         <h2>账号管理</h2>
-        <div class="hint">只有管理员可见。每个省份可创建一个录入员账号：用户名自动使用该省行政区划代码（如安徽 34、兵团 66），初始密码由管理员创建时设置。录入员只能维护本省任务和任务继承，不能查看订阅者、发送记录或修改业务/省份。管理员可重置录入员密码；删除只移除登录账号，不会删除该省任务数据，之后可重新创建。</div>
+        <div class="hint">只有管理员可见。每个省份可创建一个录入员账号：用户名自动使用该省行政区划代码（如安徽 34、兵团 66），初始密码由管理员创建时设置。录入员只能维护本省任务和任务继承，不能查看订阅者、发送记录或修改业务/省份。管理员可重置录入员密码；删除只移除登录账号，不会删除该省任务数据，之后可重新创建。此前因默认密码被锁定的账号会显示“已锁定（需重置密码）”，重置密码后自动解锁。</div>
         <div class="table-wrap"><table>
-          <thead><tr><th>用户名（省代码）</th><th>省份</th><th>角色</th><th>登录邮箱</th><th>创建时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>用户名（省代码）</th><th>省份</th><th>角色</th><th>账号状态</th><th>登录邮箱</th><th>创建时间</th><th>操作</th></tr></thead>
           <tbody id="staffBody"></tbody>
         </table></div>
       </div>
@@ -283,7 +284,7 @@
           <div class="actions"><button id="resetClerkBtn" type="submit">重置录入员密码</button></div>
           <div id="resetClerkMsg" class="msg"></div>
         </form>
-        <div class="hint">重置成功后该录入员此前的登录令牌会立即失效，需使用新密码重新登录。管理员账号密码请在“修改密码”中修改。</div>
+        <div class="hint">重置成功后该录入员此前的登录令牌会立即失效，需使用新密码重新登录；若账号原为“已锁定（需重置密码）”，重置后会同时解锁。管理员账号密码请在“修改密码”中修改。</div>
       </div>
     </section>
 
@@ -867,7 +868,7 @@
       $('taskInheritHint').textContent = `当前任务库有启用中的自有任务 ${activeOwn.length} 条，展示和提醒优先使用本库任务。`;
     } else if (own.length) {
       $('taskInheritHint').textContent = eff
-        ? `当前任务库有 ${own.length} 条自有任务但均已停用；展示和提醒将继承“${eff.label}”（${eff.count} 条）。下表仍显示自有任务，可重新启用。`
+        ? `当前任务库有 ${own.length} 条自有任务但均已停用；展示和提醒将继承“${eff.label}”（${eff.count} 条）。下表同时显示本省停用任务（可重新启用、编辑或删除）与当前继承生效任务（只读）。`
         : `当前任务库有 ${own.length} 条自有任务但均已停用，且未配置有效继承；下表仍显示自有任务，可重新启用。`;
     } else if (eff) {
       $('taskInheritHint').textContent = `当前任务库暂无自有任务，下表显示继承自“${eff.label}”的任务（${eff.count} 条）。继承任务不是只读：可直接在本省编辑、启用/停用或删除；首次操作会把继承任务复制为本省独立任务库并解除继承关系，不会影响来源省。也可点击下方按钮一次性复制后再编辑。`;
@@ -898,8 +899,47 @@
       return;
     }
     const ownTasks = tasksForPair(lib.provinceId, lib.typeId);
+    const activeOwn = activeTasksForPair(lib.provinceId, lib.typeId);
     const eff = resolveEffectiveLibrary(lib.provinceId, lib.typeId);
     const inherited = ownTasks.length === 0 && Boolean(eff);
+    const combined = ownTasks.length > 0 && activeOwn.length === 0 && Boolean(eff && eff.inherited && eff.tasks.length);
+    if (combined) {
+      const ownList = ownTasks.filter(t => !q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q));
+      const inhList = eff.tasks.filter(t => !q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q));
+      const totalShown = ownList.length + inhList.length;
+      $('taskCount').textContent = `显示 ${totalShown} 条（本省停用 ${ownList.length}/${ownTasks.length} 条 + 继承生效 ${inhList.length}/${eff.tasks.length} 条）`;
+      if (!totalShown) {
+        body.innerHTML = `<tr><td colspan="7" class="muted">${q ? '当前筛选条件下暂无任务' : '暂无任务'}</td></tr>`;
+        return;
+      }
+      const ownRows = ownList.map(t => `
+      <tr>
+        <td>${esc(t.id)}</td>
+        <td>${esc(t.table_no || '')}</td>
+        <td>${esc(t.name || '')}</td>
+        <td>${esc(t.period || '')}</td>
+        <td>${esc(t.default_city_md || '—')} / ${esc(t.default_province_md || '—')}</td>
+        <td><span class="tag ${t.exempt ? 'off' : (t.active ? 'on' : 'off')}">${t.exempt ? '免报' : (t.active ? '启用' : '本省停用')}</span></td>
+        <td><div class="actions">
+          <button type="button" class="secondary small" onclick="editTask(${Number(t.id)})">编辑</button>
+          <button type="button" class="secondary small" onclick="toggleTask(${Number(t.id)}, ${t.active ? 'false' : 'true'})">${t.active ? '停用' : '启用'}</button>
+          <button type="button" class="danger small" onclick="deleteTask(${Number(t.id)})">删除</button>
+        </div></td>
+      </tr>`).join('');
+      const divider = `<tr><td colspan="7" style="background:#f8fafc;font-weight:700;color:#475569;line-height:1.8">以下为当前生效的继承来源任务（来源：${esc(eff.label)}，共 ${eff.tasks.length} 条；只读，本省启用自有任务后自动优先使用自有任务）</td></tr>`;
+      const inhRows = inhList.map(t => `
+      <tr>
+        <td>${esc(t.id)}</td>
+        <td>${esc(t.table_no || '')}</td>
+        <td>${esc(t.name || '')}</td>
+        <td>${esc(t.period || '')}</td>
+        <td>${esc(t.default_city_md || '—')} / ${esc(t.default_province_md || '—')}</td>
+        <td><span class="tag ${t.exempt ? 'off' : 'on'}">${t.exempt ? '免报' : '继承生效'}</span></td>
+        <td><span class="muted">继承只读</span></td>
+      </tr>`).join('');
+      body.innerHTML = ownRows + (inhList.length ? divider + inhRows : '');
+      return;
+    }
     const displayTasks = ownTasks.length ? ownTasks : (eff ? eff.tasks : []);
     const list = displayTasks.filter(t => !q || `${t.table_no || ''} ${t.name || ''}`.toLowerCase().includes(q));
     $('taskCount').textContent = inherited
@@ -1074,7 +1114,7 @@
     $('taskProvinceMd').value = t.default_province_md || '';
     $('taskExempt').checked = Boolean(t.exempt);
     $('taskActive').checked = Boolean(t.active);
-    $('taskSort').value = t.sort_order || 100;
+    $('taskSort').value = t.sort_order || '';
     msg('taskMsg', '', true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1102,7 +1142,7 @@
     state.editingTaskId = null;
     $('taskForm').reset();
     $('taskEditId').value = '';
-    $('taskSort').value = 100;
+    $('taskSort').value = '';
     $('taskActive').checked = true;
     msg('taskMsg', '', true);
   }
@@ -1142,7 +1182,7 @@
       default_province_md: provinceMd,
       exempt: $('taskExempt').checked,
       active: $('taskActive').checked,
-      sort_order: Number($('taskSort').value || 100)
+      sort_order: state.editingTaskId ? Number($('taskSort').value || 1) : 0
     };
     if (!payload.name) return msg('taskMsg', '请输入任务名称。', false);
     try {
@@ -1226,12 +1266,19 @@
   function renderInheritance() {
     const fp = $('inheritFilterProvince').value;
     const ft = $('inheritFilterType').value;
+    const fs = ($('inheritFilterSource').value || '').trim().toLowerCase();
     const pOrder = new Map(state.provinces.map((p, i) => [Number(p.id), i]));
     const tOrder = new Map(state.surveyTypes.map((t, i) => [Number(t.id), i]));
     const scopedInheritance = state.inheritance
       .filter(x => !(state.role === 'clerk' && state.provinceId) || Number(x.province_id) === Number(state.provinceId));
     const list = scopedInheritance
       .filter(x => (!fp || String(x.province_id) === fp) && (!ft || String(x.survey_type_id) === ft))
+      .filter(x => {
+        if (!fs) return true;
+        const srcProvince = String(provinceName(x.source_province_id) || x.source_province_id).toLowerCase();
+        const srcType = String(typeName(x.source_survey_type_id) || x.source_survey_type_id).toLowerCase();
+        return `${srcProvince} ${srcType}`.includes(fs);
+      })
       .slice()
       .sort((a, b) => {
         const pa = pOrder.get(Number(a.province_id)) ?? 999;
@@ -1509,19 +1556,25 @@
       state.staff = list;
       const roleText = { admin: '管理员', clerk: '录入员' };
       const fmt = (v) => v ? new Date(v).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—';
+      const staffStatus = (r) => {
+        if (r.role !== 'clerk') return '<span class="tag on">正常</span>';
+        if (r.password_locked) return '<span class="tag off">已锁定（需重置密码）</span>';
+        return '<span class="tag on">正常</span>';
+      };
       $('staffBody').innerHTML = list.map(r => `
         <tr>
           <td><strong>${esc(r.role === 'clerk' ? (r.username || r.province_code || '—') : '—')}</strong></td>
           <td>${esc(r.province_name || '—')}</td>
           <td><span class="tag ${r.role === 'admin' ? 'on' : ''}">${esc(roleText[r.role] || r.role)}</span></td>
+          <td>${staffStatus(r)}</td>
           <td>${esc(r.email)}</td>
           <td>${esc(fmt(r.created_at))}</td>
           <td>${r.role === 'clerk' ? `<button type="button" class="secondary small" onclick="prefillResetClerk('${esc(r.username || r.province_code || '')}')">重置密码</button> <button type="button" class="danger small" onclick="deleteClerk('${esc(r.username || r.province_code || '')}')">删除</button>` : '<span class="muted">—</span>'}</td>
-        </tr>`).join('') || '<tr><td colspan="6" class="muted">暂无后台账号</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="7" class="muted">暂无后台账号</td></tr>';
       renderClerkProvinceOptions();
       renderClerkResetOptions();
     } catch (e) {
-      $('staffBody').innerHTML = `<tr><td colspan="6" class="muted">${esc(e.message)}</td></tr>`;
+      $('staffBody').innerHTML = `<tr><td colspan="7" class="muted">${esc(e.message)}</td></tr>`;
     }
   }
 
@@ -1755,6 +1808,7 @@
     $('cancelInheritRowBtn').addEventListener('click', cancelInherit);
     $('inheritFilterProvince').addEventListener('change', renderInheritance);
     $('inheritFilterType').addEventListener('change', renderInheritance);
+    $('inheritFilterSource').addEventListener('input', renderInheritance);
     $('refreshSubsBtn').addEventListener('click', loadSubscribers);
     $('refreshLogsBtn').addEventListener('click', loadLogs);
     $('createClerkForm').addEventListener('submit', createClerk);

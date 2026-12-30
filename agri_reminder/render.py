@@ -125,7 +125,7 @@ def render_email(
             '<p style="font-size:12px;color:#6b7280;text-align:center;margin:18px 0 0;line-height:1.9">'
             "此邮件由统计调查任务提醒系统自动发送。<br>"
             f'<a href="{escape(unsubscribe_url)}" style="color:#4f46e5;text-decoration:underline;font-weight:600">取消订阅</a>'
-            "　·　点击即可随时取消，无需登录"
+            "　·　点击并确认后仅取消该业务订阅，其他业务订阅仍保留"
             "</p>"
         )
     else:
@@ -163,5 +163,40 @@ def render_email(
             task = view["task"]
             text_lines.append(f"- {task.get('table_no') or ''} {task.get('name') or ''}")
     if unsubscribe_url:
-        text_lines.extend(["", f"取消订阅：{unsubscribe_url}"])
+        text_lines.extend(["", f"取消订阅（点击并确认后仅取消该业务订阅）：{unsubscribe_url}"])
     return subject, html, "\n".join(text_lines)
+
+
+def render_verification_email(
+    *,
+    province_name: str,
+    survey_type_name: str,
+    confirm_url: str,
+    expires_hours: int = 24,
+) -> tuple[str, str, str]:
+    """新订阅邮箱验证邮件。"""
+    label = f"{province_name}{survey_type_name}任务提醒"
+    subject = f"请验证订阅：{label}"
+    html = (
+        '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Microsoft YaHei\',sans-serif;'
+        'line-height:1.7;color:#111827;max-width:620px;margin:0 auto;background:#f3f4f6;padding:20px">'
+        '<div style="background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;border-radius:10px;padding:18px 20px;margin-bottom:18px">'
+        '<div style="font-size:20px;font-weight:700">验证订阅统计调查任务提醒</div></div>'
+        '<div style="background:#ffffff;border-radius:10px;padding:18px 20px">'
+        f'<p style="margin:0 0 12px;font-size:14px">您正在订阅 <strong>{escape(label)}</strong>。</p>'
+        f'<p style="margin:0 0 18px;font-size:14px">请点击下方按钮验证邮箱；验证成功后才会开始接收紧急任务每日提醒和非紧急任务周报。链接 {expires_hours} 小时内有效。</p>'
+        f'<p style="margin:0 0 18px"><a href="{escape(confirm_url)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:600">验证并完成订阅</a></p>'
+        '<p style="margin:0;font-size:12px;color:#6b7280;line-height:1.8">如果这不是您本人的操作，请忽略本邮件，该邮箱不会收到任务提醒。</p>'
+        "</div></div>"
+    )
+    text = "\n".join(
+        [
+            f"请验证订阅：{label}",
+            "",
+            f"请在 {expires_hours} 小时内打开以下链接完成验证：",
+            confirm_url,
+            "",
+            "验证成功后才会开始接收任务提醒；如果不是您本人的操作，请忽略本邮件。",
+        ]
+    )
+    return subject, html, text
