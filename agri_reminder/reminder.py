@@ -104,12 +104,29 @@ def run(
     deadline_mode = get_env("REMINDER_DEADLINE_MODE", "city_first") or "city_first"
     public_site = (get_env("PUBLIC_SITE_URL", "https://zyp101.github.io") or "https://zyp101.github.io").rstrip("/")
     try:
-        max_daily = int(get_env("MAX_DAILY_EMAILS", "200") or "200")
+        max_daily = int(get_env("MAX_DAILY_EMAILS", "280") or "280")
     except ValueError:
-        max_daily = 200
+        max_daily = 280
     max_daily = max(1, min(max_daily, 300))
+    try:
+        max_verification = int(get_env("MAX_VERIFICATION_EMAILS_PER_DAY", "50") or "50")
+    except ValueError:
+        max_verification = 50
+    max_verification = max(0, min(max_verification, max_daily))
+    try:
+        max_reminder_daily = int(
+            get_env("MAX_REMINDER_EMAILS_PER_DAY", str(max_daily - max_verification))
+            or str(max_daily - max_verification)
+        )
+    except ValueError:
+        max_reminder_daily = max_daily - max_verification
+    # 提醒上限不超过每日总上限；扣除给验证邮件预留的额度，避免提醒在早上占满全部额度。
+    max_reminder_daily = max(0, min(max_reminder_daily, max_daily))
+    reminder_reserve = max(0, max_daily - max_reminder_daily)
     batch_size = _env_int("SMTP_BATCH_SIZE", 15, 1, 100)
     batch_interval = _env_int("SMTP_BATCH_INTERVAL_SECONDS", 180, 0, 3600)
+    lock_wait_seconds = _env_int("REMINDER_LOCK_WAIT_SECONDS", 600, 0, 1800)
+    lock_poll_seconds = _env_int("REMINDER_LOCK_POLL_SECONDS", 10, 1, 60)
 
     def _skipped_summary(**extra) -> dict:
         summary = {
@@ -124,6 +141,8 @@ def run(
             "state_failed": 0,
             "deferred": 0,
             "daily_cap": max_daily,
+            "reminder_daily_cap": max_reminder_daily,
+            "verification_reserve": reminder_reserve,
             "rate_limited": False,
             "fatal_error": False,
             "forced": bool(force),
@@ -132,6 +151,7 @@ def run(
             "verification_sent_today": 0,
             "batch_size": batch_size,
             "batch_interval_seconds": batch_interval,
+            "lock_wait_seconds": lock_wait_seconds,
         }
         summary.update(extra)
         return summary
@@ -160,7 +180,13 @@ def run(
                 _ping_healthcheck(summary, verbose=verbose)
                 return summary
 
-        locked, holder = mailstate.acquire_lock(sb, lock_owner, ttl_minutes=190)
+        locked, holder = mailstate.acquire_lock_with_retry(
+            sb,
+            lock_owner,
+            ttl_minutes=190,
+            wait_seconds=lock_wait_seconds,
+            poll_seconds=lock_poll_seconds,
+        )
         if not locked:
             summary = _skipped_summary(
                 skipped_locked=True,
@@ -168,6 +194,8 @@ def run(
             )
             if verbose:
                 print(json.dumps(summary, ensure_ascii=False))
+            _write_heartbeat(sb, summary, verbose=verbose)
+            _ping_healthcheck(summary, verbose=verbose)
             return summary
         lock_acquired = True
         try:
@@ -198,7 +226,10 @@ def run(
             int(log["subscriber_id"]): log.get("status")
             for log in logs
         }
-        sent_today = {sid for sid, status in previous_logs.items() if status == "sent"}
+        # 历史遗留的 sending 说明上一次运行在发送前后异常退出：
+        # 无法确认邮件是否已被 SMTP 接受，按“今日已尝试”处理，宁可当天漏发也不重复轰炸；
+        # 如需补发可由管理员手动触发 force。
+        sent_today = {sid for sid, status in previous_logs.items() if status in ("sent", "sending")}
         views_cache: dict[tuple[int, int], list[dict]] = {}
         candidates: list[dict] = []
 
@@ -248,7 +279,14 @@ def run(
             )
 
         candidates = sort_candidates(candidates)
-        available = max(0, max_daily - len(sent_today) - verification_sent_today)
+        # 同时受“提醒日上限（已给验证预留额度）”和“当日总上限”约束。
+        available = max(
+            0,
+            min(
+                max_reminder_daily - len(sent_today),
+                max_daily - len(sent_today) - verification_sent_today,
+            ),
+        )
         if limit is not None:
             available = min(available, max(0, int(limit)))
         selected = candidates[:available]
@@ -305,9 +343,10 @@ def run(
                 "message_id": None,
                 "error": None,
             }
-            force_resend_sent = bool(force and previous_logs.get(sid) == "sent")
+            force_resend_sent = bool(force and previous_logs.get(sid) in ("sent", "sending"))
             if not force_resend_sent:
-                # 发送前先占位写入日志：写入失败就不发信，宁可下次再发也不重复发送。
+                # 发送前先占位写入日志：写入失败就不发信；若进程在发送期间异常退出，
+                # 下一次运行会把遗留的 sending 记录视为今日已尝试，不再自动重发。
                 try:
                     sb.upsert("send_log", [dict(log_row)], "send_date,subscriber_id")
                 except Exception as exc:  # noqa: BLE001
@@ -429,6 +468,8 @@ def run(
             "state_failed": state_failed_count,
             "deferred": deferred_total,
             "daily_cap": max_daily,
+            "reminder_daily_cap": max_reminder_daily,
+            "verification_reserve": reminder_reserve,
             "rate_limited": rate_limited,
             "fatal_error": fatal_error,
             "forced": bool(force),
@@ -437,6 +478,7 @@ def run(
             "verification_sent_today": verification_sent_today,
             "batch_size": batch_size,
             "batch_interval_seconds": batch_interval,
+            "lock_wait_seconds": lock_wait_seconds,
         }
         if rate_limit_reason:
             summary["stopped_reason"] = rate_limit_reason
@@ -524,6 +566,8 @@ def _ping_healthcheck(summary: dict, *, verbose: bool = True) -> None:
         or summary.get("state_failed")
         or summary.get("deferred")
         or summary.get("rate_limited")
+        or summary.get("fatal_error")
+        or summary.get("skipped_locked")
     )
     target = url.rstrip("/") + ("" if ok else "/fail")
     params = {
@@ -557,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"❌ 任务失败：{exc}", file=sys.stderr)
         return 2
-    if summary.get("failed") or summary.get("log_failed"):
+    if summary.get("failed") or summary.get("log_failed") or summary.get("skipped_locked"):
         return 1
     return 0
 

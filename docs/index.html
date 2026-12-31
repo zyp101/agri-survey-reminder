@@ -185,9 +185,8 @@
     activeMonth: 'all',
     isLive: false,
     libraryCache: new Map(),
-    libraryCacheAt: new Map(),
     libraryErrors: new Map(),
-    librarySeq: 0
+    libraryFetching: new Map()
   };
 
   const $ = (id) => document.getElementById(id);
@@ -318,8 +317,6 @@
 
   async function fetchEffectiveLibrary(provinceId, surveyTypeId) {
     const key = `${provinceId}:${surveyTypeId}`;
-    const cached = getCachedLibrary(key);
-    if (cached) return cached;
     if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) throw new Error('未配置 Supabase');
     const headers = {
       apikey: CFG.supabaseAnonKey,
@@ -338,8 +335,7 @@
     }
     const raw = await resp.json();
     const library = normalizeLibrary(raw || {}, provinceId, surveyTypeId);
-    state.libraryCache.set(key, library);
-    state.libraryCacheAt.set(key, Date.now());
+    state.libraryCache.set(key, { data: library, at: Date.now() });
     state.libraryErrors.delete(key);
     return library;
   }
@@ -348,15 +344,12 @@
     return `${Number(provinceId)}:${Number(surveyTypeId)}`;
   }
 
-  function getCachedLibrary(key) {
-    if (!state.libraryCache.has(key)) return null;
-    const fetchedAt = Number(state.libraryCacheAt.get(key) || 0);
-    if (Date.now() - fetchedAt > LIBRARY_CACHE_TTL_MS) {
-      state.libraryCache.delete(key);
-      state.libraryCacheAt.delete(key);
-      return null;
-    }
-    return state.libraryCache.get(key);
+  // allowStale=true 时即使缓存超过 1 分钟也返回旧数据，用于“静默刷新”避免整页闪烁。
+  function getCachedLibrary(key, allowStale = false) {
+    const entry = state.libraryCache.get(key);
+    if (!entry) return null;
+    if (!allowStale && Date.now() - Number(entry.at || 0) > LIBRARY_CACHE_TTL_MS) return null;
+    return entry.data;
   }
 
   function resolveLibraryLocal(provinceId, surveyTypeId) {
@@ -393,12 +386,19 @@
     const key = libraryKey(provinceId, surveyTypeId);
     const cached = getCachedLibrary(key);
     if (cached) return cached;
-    try {
-      return await fetchEffectiveLibrary(provinceId, surveyTypeId);
-    } catch (err) {
-      state.libraryErrors.set(key, err.message || String(err));
-      throw err;
-    }
+    if (state.libraryFetching.has(key)) return state.libraryFetching.get(key);
+    const task = (async () => {
+      try {
+        return await fetchEffectiveLibrary(provinceId, surveyTypeId);
+      } catch (err) {
+        state.libraryErrors.set(key, err.message || String(err));
+        throw err;
+      } finally {
+        state.libraryFetching.delete(key);
+      }
+    })();
+    state.libraryFetching.set(key, task);
+    return task;
   }
 
   async function refreshLibraryAndRender() {
@@ -410,12 +410,13 @@
       return;
     }
     const key = libraryKey(provinceId, surveyTypeId);
-    if (!getCachedLibrary(key) && !state.libraryErrors.has(key)) {
+    if (!getCachedLibrary(key) && !state.libraryFetching.has(key)) {
+      // 有旧缓存时继续展示旧数据，后台静默刷新；没有旧缓存时才显示“加载中”或错误。
       updateSubscribeAvailability();
       render();
       try {
         await ensureLibrary(provinceId, surveyTypeId);
-      } catch (err) { /* 错误已记录，下面统一渲染 */ }
+      } catch (err) { /* 错误已记录；有旧缓存时继续展示旧数据，下一次自动/手动操作再重试 */ }
       if (Number(state.selectedProvince) !== provinceId || Number(state.selectedSurveyType) !== surveyTypeId) return;
     }
     updateSubscribeAvailability();
@@ -461,9 +462,9 @@
       return;
     }
     const key = libraryKey(provinceId, surveyTypeId);
-    if (state.isLive && state.libraryErrors.has(key)) {
+    if (state.isLive && state.libraryErrors.has(key) && !getCachedLibrary(key, true)) {
       btn.disabled = true;
-      hint.textContent = '任务库加载失败，请刷新页面重试';
+      hint.textContent = '任务库加载失败，正在自动重试…';
       hint.className = 'msg err';
       return;
     }
@@ -488,7 +489,7 @@
   function resolveLibrary(provinceId, surveyTypeId) {
     if (!state.isLive) return resolveLibraryLocal(provinceId, surveyTypeId);
     const key = libraryKey(provinceId, surveyTypeId);
-    const cached = getCachedLibrary(key);
+    const cached = getCachedLibrary(key, true);
     if (cached) return cached;
     return { tasks: [], inherited: false, sourceProvinceId: null, sourceTypeId: null, sourceProvinceName: '', sourceTypeName: '', loading: true };
   }
@@ -676,8 +677,9 @@
       return;
     }
     const libKey = libraryKey(province.id, surveyType.id);
-    if (state.isLive && state.libraryErrors.has(libKey)) {
-      status.textContent = '任务库加载失败：' + state.libraryErrors.get(libKey);
+    const libError = state.isLive ? state.libraryErrors.get(libKey) : '';
+    if (libError && !getCachedLibrary(libKey, true)) {
+      status.textContent = '任务库加载失败（正在自动重试）：' + libError;
       status.classList.remove('hidden');
       content.innerHTML = '';
       summary.innerHTML = '';
@@ -722,6 +724,10 @@
     const sourcePill = (library.inherited && srcProvinceName && srcTypeName)
       ? `<span class="pill gray">任务来源：${esc(srcProvinceName)} · ${esc(srcTypeName)}</span>` : '';
     status.classList.add('hidden');
+    if (libError) {
+      status.textContent = '任务库刷新失败，当前继续显示上次数据（将自动重试）：' + libError;
+      status.classList.remove('hidden');
+    }
     summary.innerHTML = `
       <span class="pill">${esc(surveyType.name)} · ${esc(province.name)}</span>
       ${sourcePill}
@@ -867,7 +873,7 @@
     });
     $('subscribeForm').addEventListener('submit', handleSubscribe);
 
-    // 任务库缓存有效期 1 分钟：定时检查当前选择，过期后自动重新拉取并刷新页面。
+    // 任务库缓存有效期 1 分钟：定时检查当前选择，过期后后台静默刷新；失败时保留旧数据并自动重试。
     window.setInterval(() => {
       if (!state.isLive || !state.selectedProvince || !state.selectedSurveyType) return;
       const key = libraryKey(state.selectedProvince, state.selectedSurveyType);

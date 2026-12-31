@@ -667,7 +667,7 @@ grant select on public.provinces, public.survey_types, public.tasks, public.task
 grant select, insert, update, delete on public.provinces, public.survey_types, public.tasks, public.task_inheritance, public.subscribers, public.send_log to authenticated;
 grant select on public.app_meta to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
-grant usage, select on all sequences in schema public to anon;
+revoke all on all sequences in schema public from anon;
 
 -- ============================================================
 -- 6. 订阅 / 退订 RPC
@@ -844,6 +844,7 @@ declare
   v_email_hash text;
   v_ip text := '';
   v_ip_hash text := '';
+  v_xff text := '';
   v_count integer;
   v_token uuid := gen_random_uuid();
 begin
@@ -876,13 +877,22 @@ begin
     raise exception '该业务暂未配置任务，暂不可订阅';
   end if;
 
-  -- 频率限制：同一邮箱每小时最多 3 次，同一 IP 每小时最多 20 次
+  -- 频率限制：同一邮箱每小时最多 3 次，同一 IP 每小时最多 20 次，全站每小时最多 20 次、每 24 小时最多 60 次
   begin
-    v_ip := coalesce(current_setting('request.headers', true)::jsonb ->> 'x-forwarded-for', '');
+    v_xff := coalesce(current_setting('request.headers', true)::jsonb ->> 'x-forwarded-for', '');
   exception when others then
-    v_ip := '';
+    v_xff := '';
   end;
-  v_ip := trim(split_part(v_ip, ',', 1));
+  -- 可信代理通常在 X-Forwarded-For 末尾追加真实客户端 IP；取最后一段避免最左侧伪造值绕过当前网络限流。
+  v_ip := coalesce((regexp_match(v_xff, '([^,\s]+)\s*$'))[1], '');
+  v_ip := trim(v_ip);
+  if v_ip = '' then
+    begin
+      v_ip := trim(coalesce(current_setting('request.headers', true)::jsonb ->> 'x-real-ip', ''));
+    exception when others then
+      v_ip := '';
+    end;
+  end if;
   v_email_hash := md5(v_email);
   v_ip_hash := case when v_ip = '' then '' else md5(v_ip) end;
 
@@ -902,6 +912,21 @@ begin
     if v_count >= 20 then
       raise exception '当前网络请求过多，请稍后再试';
     end if;
+  end if;
+
+  -- 全站频控：防止批量提交占满验证邮件/提醒邮件每日额度。
+  select count(*) into v_count
+  from public.subscribe_rate_events
+  where created_at > now() - interval '1 hour';
+  if v_count >= 20 then
+    raise exception '当前订阅请求过多，请稍后再试';
+  end if;
+
+  select count(*) into v_count
+  from public.subscribe_rate_events
+  where created_at > now() - interval '24 hours';
+  if v_count >= 60 then
+    raise exception '今日订阅请求次数已达上限，请明天再试';
   end if;
 
   insert into public.subscribe_rate_events (email_hash, ip_hash)
@@ -1407,6 +1432,13 @@ grant execute on function public.release_mail_lock(text) to service_role;
 grant execute on function public.cleanup_subscribe_rate_events(integer) to service_role;
 grant execute on function public.detach_inherited_library(bigint, bigint) to authenticated;
 grant execute on function public.admin_resend_verification_email(bigint) to authenticated;
+grant execute on function public.get_effective_task_library(bigint, bigint) to service_role;
+grant execute on function public.subscribe_task_reminder(text, bigint, text, bigint) to service_role;
+grant execute on function public.confirm_task_reminder(uuid) to service_role;
+grant execute on function public.unsubscribe_by_token(uuid) to service_role;
+grant execute on function public.admin_list_staff() to service_role;
+grant execute on function public.admin_resend_verification_email(bigint) to service_role;
+grant execute on function public.detach_inherited_library(bigint, bigint) to service_role;
 
 -- ============================================================
 -- 9. 基础字典数据（32 个省级行政区 + 新疆生产建设兵团；4 类调查业务）

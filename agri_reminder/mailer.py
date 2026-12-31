@@ -13,6 +13,14 @@ class MailError(RuntimeError):
     """邮件发送失败。"""
 
 
+class FatalMailError(MailError):
+    """认证失败、配置错误或全局网络故障：继续重试只会影响全部收件人，应立即中止整轮。"""
+
+    def __init__(self, message: str, code: int | None = None):
+        super().__init__(message)
+        self.code = code
+
+
 class RateLimitError(MailError):
     """触发邮件服务限流或群发拒绝，调用方应立即停止当天剩余发送。"""
 
@@ -28,14 +36,6 @@ class RecipientError(MailError):
         super().__init__(message)
         self.code = code
         self.permanent = permanent
-
-
-class FatalMailError(MailError):
-    """发信通道本身不可用（认证失败、连接中断等），继续重试没有意义。"""
-
-    def __init__(self, message: str, code: int | None = None):
-        super().__init__(message)
-        self.code = code
 
 
 _RATE_TOKENS = (
@@ -86,8 +86,6 @@ def classify_smtp_error(code: int, message) -> MailError:
     """把 SMTP 错误分成限流、永久无效收件箱和普通发送错误。"""
     raw = _smtp_text(code, message)
     text = raw.lower()
-    if code in (530, 535):
-        return FatalMailError(f"SMTP 认证或账号被拒绝（{raw}）", code)
     if code in (421, 429) or any(tok in text for tok in _RATE_TOKENS):
         return RateLimitError(f"邮件服务限流或拒绝群发（{raw}）", code)
     permanent = code in (550, 551, 552, 553, 554) and any(
@@ -95,6 +93,8 @@ def classify_smtp_error(code: int, message) -> MailError:
     )
     if permanent:
         return RecipientError(f"收件邮箱无效（{raw}）", code, permanent=True)
+    if code in (530, 535):
+        return FatalMailError(f"SMTP 认证失败（{raw}）", code)
     if code in (550, 551, 553) and any(
         tok in text for tok in ("recipient", "mailbox", "user", "address", "收件", "邮箱")
     ):
@@ -218,21 +218,19 @@ class QQSMTPMailer:
             raise classified or MailError(f"收件邮箱被拒绝：{exc}") from exc
         except smtplib.SMTPAuthenticationError as exc:
             self.close()
-            raise FatalMailError(
-                f"SMTP 认证失败（{_smtp_text(exc.smtp_code, exc.smtp_error)}）", exc.smtp_code
-            ) from exc
+            raise FatalMailError(f"SMTP 认证失败（{_smtp_text(exc.smtp_code, exc.smtp_error)}）") from exc
+        except smtplib.SMTPConnectError as exc:
+            self.close()
+            raise FatalMailError(f"SMTP 连接失败（{_smtp_text(exc.smtp_code, exc.smtp_error)}）") from exc
+        except smtplib.SMTPServerDisconnected as exc:
+            self.close()
+            raise FatalMailError(f"SMTP 连接被断开：{exc}") from exc
         except smtplib.SMTPDataError as exc:
             self.close()
             raise classify_smtp_error(exc.smtp_code, exc.smtp_error) from exc
         except smtplib.SMTPResponseException as exc:
             self.close()
             raise classify_smtp_error(exc.smtp_code, exc.smtp_error) from exc
-        except smtplib.SMTPConnectError as exc:
-            self.close()
-            raise FatalMailError(f"SMTP 连接失败：{exc}") from exc
-        except smtplib.SMTPServerDisconnected as exc:
-            self.close()
-            raise FatalMailError(f"SMTP 连接已断开：{exc}") from exc
         except smtplib.SMTPException as exc:
             self.close()
             raise FatalMailError(f"QQ SMTP 发送失败：{exc}") from exc

@@ -57,11 +57,31 @@ def fetch_data() -> dict:
     return data
 
 
+def stabilize_generated_at(data: dict, existing: dict | None, now_iso: str) -> str:
+    """任务库/省份/业务数据未变化时沿用旧 generated_at，避免每次空跑都产生新的 Pages 提交。"""
+    if existing and existing.get("generated_at"):
+        core_new = {k: v for k, v in data.items() if k != "generated_at"}
+        core_old = {k: v for k, v in existing.items() if k != "generated_at"}
+        if core_new == core_old:
+            return str(existing["generated_at"])
+    return now_iso
+
+
 def main() -> None:
     load_env()
     data = fetch_data()
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
-    (DOCS_DIR / "data.json").write_text(
+    data_path = DOCS_DIR / "data.json"
+    existing = None
+    if data_path.exists():
+        try:
+            existing = json.loads(data_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            existing = None
+    data["generated_at"] = stabilize_generated_at(
+        data, existing, datetime.now(timezone.utc).isoformat()
+    )
+    data_path.write_text(
         json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     # 供本地直接双击 index.html 时兜底（file:// 下 fetch 本地 JSON 常被浏览器拦截）

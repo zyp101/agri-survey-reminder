@@ -77,22 +77,22 @@ class BrevoClient:
                     timeout=self.timeout,
                 )
             except requests.RequestException as exc:
-                last_error = BrevoError(f"Brevo 网络错误：{exc}")
+                last_error = FatalMailError(f"Brevo 网络错误：{exc}")
                 if attempt < self.max_retries:
                     time.sleep(2 ** attempt)
                     continue
-                raise FatalMailError(f"Brevo 网络错误：{exc}") from exc
+                raise last_error from exc
 
             if resp.status_code in (200, 201, 202):
                 data = resp.json() if resp.content else {}
                 return str(data.get("messageId") or "")
 
             message = f"Brevo 返回 {resp.status_code}: {resp.text[:800]}"
-            if resp.status_code in (401, 403):
-                raise FatalMailError(message, resp.status_code)
             if resp.status_code == 429:
                 # 429 表示 API 限流：立即交给上层停止当天剩余发送，不重试。
                 raise RateLimitError(message, resp.status_code)
+            if resp.status_code in (401, 403):
+                raise FatalMailError(message, resp.status_code)
             if resp.status_code in (500, 502, 503, 504):
                 if attempt < self.max_retries:
                     retry_after = resp.headers.get("Retry-After")
@@ -101,7 +101,7 @@ class BrevoClient:
                     except ValueError:
                         wait = float(2 ** attempt)
                     time.sleep(min(wait, 10))
-                    last_error = BrevoError(message)
+                    last_error = FatalMailError(message, resp.status_code)
                     continue
                 raise FatalMailError(message, resp.status_code)
             raise BrevoError(message)

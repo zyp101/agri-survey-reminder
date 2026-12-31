@@ -52,6 +52,35 @@ async function readJson(resp: Response): Promise<any> {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// 对幂等的 PATCH/PUT/DELETE 或查询做有限重试，降低网络抖动导致的“改了一半”状态不一致。
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  attempts = 3,
+): Promise<Response> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const resp = await fetch(url, init);
+      if ((resp.status >= 500 || resp.status === 429) && attempt < attempts - 1) {
+        lastError = resp;
+        await sleep(300 * (attempt + 1));
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      lastError = err;
+      if (attempt < attempts - 1) await sleep(300 * (attempt + 1));
+    }
+  }
+  if (lastError instanceof Response) return lastError;
+  throw lastError instanceof Error ? lastError : new Error("请求失败");
+}
+
 function errorMessage(data: any, fallback: string): string {
   return (
     data?.message ||
@@ -151,7 +180,7 @@ async function findAuthUserByEmail(email: string): Promise<any | null> {
 async function getClerkByUsername(username: string): Promise<any | null> {
   const u = username.trim().toLowerCase();
   const resp = await fetch(
-    `${SUPABASE_URL}/rest/v1/app_admins?select=email,username,province_id,role&role=eq.clerk&username=eq.${encodeURIComponent(u)}&limit=1`,
+    `${SUPABASE_URL}/rest/v1/app_admins?select=email,username,province_id,role,password_locked,credentials_changed_at&role=eq.clerk&username=eq.${encodeURIComponent(u)}&limit=1`,
     { headers: serviceHeaders() },
   );
   if (!resp.ok) throw new Error("读取录入员账号信息失败");
@@ -242,8 +271,8 @@ async function handleCreate(body: any): Promise<Response> {
   });
   if (!insertResp.ok) {
     const insertError = await readJson(insertResp);
-    // 回滚已创建的登录账号，避免产生无权限的孤儿账号
-    await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
+    // 回滚已创建的登录账号，避免产生无权限的孤儿账号（网络抖动时最多重试 3 次）。
+    await fetchWithRetry(`${SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
       method: "DELETE",
       headers: serviceHeaders(),
     }).catch(() => {});
@@ -273,31 +302,42 @@ async function handleReset(body: any): Promise<Response> {
   const authUser = await findAuthUserByEmail(String(clerk.email || ""));
   if (!authUser) return fail(`录入员 ${username} 对应的登录账号不存在`);
 
-  const updateResp = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}`, {
-    method: "PUT",
-    headers: serviceHeaders(),
-    body: JSON.stringify({ password }),
+  // 先把后台状态写入“凭证已变更”，立即吊销旧令牌；写入失败则不动密码，管理员可直接重试。
+  const now = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
+  const markUrl = `${SUPABASE_URL}/rest/v1/app_admins?role=eq.clerk&username=eq.${encodeURIComponent(username)}`;
+  const markResp = await fetchWithRetry(markUrl, {
+    method: "PATCH",
+    headers: serviceHeaders({ Prefer: "return=minimal" }),
+    body: JSON.stringify({ credentials_changed_at: now, password_locked: false }),
   });
-  const updateData = await readJson(updateResp);
-  if (!updateResp.ok) {
-    return fail(errorMessage(updateData, "重置密码失败"));
+  if (!markResp.ok) {
+    return fail("更新账号状态失败，密码未修改，请重试", 500);
   }
 
-  const now = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
-  const markResp = await fetch(
-    `${SUPABASE_URL}/rest/v1/app_admins?role=eq.clerk&username=eq.${encodeURIComponent(username)}`,
+  const updateResp = await fetchWithRetry(
+    `${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}`,
     {
-      method: "PATCH",
-      headers: serviceHeaders({ Prefer: "return=minimal" }),
-      body: JSON.stringify({ credentials_changed_at: now, password_locked: false }),
+      method: "PUT",
+      headers: serviceHeaders(),
+      body: JSON.stringify({ password }),
     },
   );
-  if (!markResp.ok) {
-    return fail("密码已修改，但更新账号状态失败，请重试", 500);
+  const updateData = await readJson(updateResp);
+  if (!updateResp.ok) {
+    // 密码未改成功：尽量恢复原凭证状态，避免把旧会话无谓踢出；恢复失败也只是要求重新登录。
+    await fetchWithRetry(markUrl, {
+      method: "PATCH",
+      headers: serviceHeaders({ Prefer: "return=minimal" }),
+      body: JSON.stringify({
+        credentials_changed_at: clerk.credentials_changed_at ?? null,
+        password_locked: Boolean(clerk.password_locked),
+      }),
+    }).catch(() => {});
+    return fail(errorMessage(updateData, "重置密码失败，请重试"));
   }
 
-  // 尝试注销该用户全部登录会话（旧 access token 仍会被 credentials_changed_at 立即拒绝）
-  await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}/logout`, {
+  // 尝试注销该用户全部登录会话；旧 access token 已被 credentials_changed_at 立即拒绝。
+  await fetchWithRetry(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}/logout`, {
     method: "POST",
     headers: serviceHeaders(),
   }).catch(() => {});
@@ -319,23 +359,27 @@ async function handleDelete(body: any): Promise<Response> {
   const email = String(clerk.email || "").toLowerCase();
   const authUser = await findAuthUserByEmail(email);
   if (authUser) {
-    const delResp = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}`, {
+    const delResp = await fetchWithRetry(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}`, {
       method: "DELETE",
       headers: serviceHeaders(),
     });
-    if (!delResp.ok) {
+    if (!delResp.ok && delResp.status !== 404) {
       const delData = await readJson(delResp);
-      return fail(errorMessage(delData, "删除登录账号失败"));
+      return fail(errorMessage(delData, "删除登录账号失败，请重试"));
     }
   }
 
-  const delAdminResp = await fetch(
+  const delAdminResp = await fetchWithRetry(
     `${SUPABASE_URL}/rest/v1/app_admins?role=eq.clerk&email=eq.${encodeURIComponent(email)}`,
     { method: "DELETE", headers: serviceHeaders({ Prefer: "return=minimal" }) },
   );
   if (!delAdminResp.ok) {
     const err = await readJson(delAdminResp);
-    return fail(errorMessage(err, "删除后台账号记录失败"), 500);
+    return fail(
+      "登录账号已删除，但后台账号记录清理失败，请再次点击删除完成清理：" +
+        errorMessage(err, "删除后台账号记录失败"),
+      500,
+    );
   }
 
   return json({

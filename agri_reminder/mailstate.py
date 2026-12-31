@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 
 DAILY_STOP_KEY = "mail_daily_stop"
@@ -132,6 +133,31 @@ def acquire_lock(
         return False, None
     holder = result.get("holder") if isinstance(result.get("holder"), dict) else None
     return bool(result.get("acquired")), holder
+
+
+def acquire_lock_with_retry(
+    sb,
+    owner: str,
+    ttl_minutes: int,
+    *,
+    wait_seconds: int = 0,
+    poll_seconds: int = 10,
+) -> tuple[bool, dict | None]:
+    """在 wait_seconds 内轮询获取发信锁；不抢占任何未过期的锁。
+
+    用于提醒任务：验证任务可能短暂持锁，提醒任务等待其释放后再发送，避免整轮跳过。
+    """
+    deadline = time.monotonic() + max(0, int(wait_seconds))
+    poll = max(1, int(poll_seconds))
+    holder = None
+    while True:
+        locked, holder = acquire_lock(sb, owner, ttl_minutes=ttl_minutes)
+        if locked:
+            return True, None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False, holder
+        time.sleep(min(poll, remaining))
 
 
 def release_lock(sb, owner: str) -> None:

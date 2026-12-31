@@ -179,8 +179,10 @@ class ReminderPacingTests(unittest.TestCase):
         ]
         return today, (provinces, survey_types, tasks, [], subscribers, [])
 
-    def _run(self, mailer, env_extra=None):
+    def _run(self, mailer, env_extra=None, data_override=None, lock_result=None):
         today, data = self._data()
+        if data_override is not None:
+            data = data_override
         fake_sb = _FakeSupabase()
         heartbeats = []
         env = {
@@ -205,7 +207,15 @@ class ReminderPacingTests(unittest.TestCase):
             reminder_mod.time, "sleep", lambda seconds: sleeps.append(seconds)
         ):
             sleeps = []
-            summary = reminder_mod.run(today=today, verbose=False)
+            if lock_result is not None:
+                with patch.object(
+                    reminder_mod.mailstate,
+                    "acquire_lock_with_retry",
+                    lambda *a, **k: lock_result,
+                ):
+                    summary = reminder_mod.run(today=today, verbose=False)
+            else:
+                summary = reminder_mod.run(today=today, verbose=False)
         return summary, fake_sb, heartbeats, sleeps
 
     def test_rate_limit_stops_immediately_and_defers_rest(self):
@@ -320,6 +330,72 @@ class ReminderPacingTests(unittest.TestCase):
         ]
         self.assertEqual(len(bounced), 1)
         self.assertEqual(bounced[0]["failure_count"], 1)
+
+    def test_skipped_locked_writes_heartbeat(self):
+        class FakeMailer:
+            def send(self, **kwargs):
+                raise AssertionError("lock skipped should not send")
+
+            def close(self):
+                pass
+
+        summary, _sb, heartbeats, _sleeps = self._run(
+            FakeMailer(), lock_result=(False, {"owner": "verification-abc"})
+        )
+        self.assertTrue(summary["skipped_locked"])
+        self.assertEqual(summary["lock_holder"], "verification-abc")
+        self.assertEqual(len(heartbeats), 1)
+        self.assertTrue(heartbeats[0]["skipped_locked"])
+
+    def test_previous_sending_log_is_not_resent_same_day(self):
+        class FakeMailer:
+            def __init__(self):
+                self.calls = 0
+
+            def send(self, **kwargs):
+                self.calls += 1
+                return f"id-{self.calls}"
+
+            def close(self):
+                pass
+
+        today, (provinces, survey_types, tasks, inheritance, subscribers, _logs) = self._data()
+        data = (
+            provinces,
+            survey_types,
+            tasks,
+            inheritance,
+            subscribers,
+            [{"subscriber_id": 1, "status": "sending"}],
+        )
+        mailer = FakeMailer()
+        summary, _sb, _heartbeats, _sleeps = self._run(
+            mailer, env_extra={"SMTP_BATCH_SIZE": "15"}, data_override=data
+        )
+        self.assertEqual(mailer.calls, 2)
+        self.assertEqual(summary["already_sent_today"], 1)
+        self.assertEqual(summary["sent"], 2)
+
+    def test_reminder_quota_leaves_verification_reserve(self):
+        class FakeMailer:
+            def send(self, **kwargs):
+                return "id"
+
+            def close(self):
+                pass
+
+        summary, _sb, _heartbeats, _sleeps = self._run(
+            FakeMailer(),
+            env_extra={
+                "MAX_DAILY_EMAILS": "280",
+                "MAX_VERIFICATION_EMAILS_PER_DAY": "50",
+                "SMTP_BATCH_SIZE": "15",
+            },
+        )
+        self.assertEqual(summary["daily_cap"], 280)
+        self.assertEqual(summary["reminder_daily_cap"], 230)
+        self.assertEqual(summary["verification_reserve"], 50)
+        self.assertEqual(summary["sent"], 3)
 
 
 class BrevoAndVerificationTests(unittest.TestCase):
@@ -441,6 +517,170 @@ class BrevoAndVerificationTests(unittest.TestCase):
         self.assertTrue(ok4)
         mailstate.release_lock(sb, "reminder")
         self.assertIsNone(mailstate.peek_fresh_lock(sb))
+
+    def test_acquire_lock_with_retry_waits_for_holder(self):
+        from agri_reminder import mailstate
+
+        class SeqSB:
+            def __init__(self):
+                self.calls = 0
+
+            def rpc(self, name, payload=None):
+                if name == "acquire_mail_lock":
+                    self.calls += 1
+                    if self.calls < 3:
+                        return {"acquired": False, "holder": {"owner": "verification"}}
+                    return {"acquired": True, "holder": None}
+                return True
+
+        sb = SeqSB()
+        sleeps = []
+        with patch.object(mailstate.time, "sleep", lambda s: sleeps.append(s)), patch.object(
+            mailstate.time, "monotonic", side_effect=[0, 0, 5, 10, 15, 20, 25]
+        ):
+            ok, holder = mailstate.acquire_lock_with_retry(
+                sb, "reminder-x", ttl_minutes=190, wait_seconds=20, poll_seconds=5
+            )
+        self.assertTrue(ok)
+        self.assertIsNone(holder)
+        self.assertEqual(sb.calls, 3)
+        self.assertEqual(len(sleeps), 2)
+
+
+class VerificationRunTests(unittest.TestCase):
+    class _SB:
+        def __init__(self, rows, fail_sent_patch=False):
+            self.rows = rows
+            self.fail_sent_patch = fail_sent_patch
+            self.patches = []
+            self.deletes = []
+            self.upserts = []
+
+        def select(self, table, columns, params=None, paginate=True):
+            if table == "provinces":
+                return [{"id": 1, "name": "安徽省", "active": True}]
+            if table == "survey_types":
+                return [{"id": 1, "name": "农业调查", "active": True}]
+            if table == "tasks":
+                return [{"province_id": 1, "survey_type_id": 1}]
+            if table == "task_inheritance":
+                return []
+            if table == "subscribers":
+                return self.rows
+            if table == "send_log":
+                return []
+            return []
+
+        def patch(self, table, params, payload):
+            if self.fail_sent_patch and "confirm_email_sent_at" in payload:
+                raise RuntimeError("db update failed")
+            self.patches.append((table, params, payload))
+
+        def delete(self, table, params):
+            self.deletes.append((table, params))
+
+        def upsert(self, table, rows, on_conflict):
+            self.upserts.append((table, rows, on_conflict))
+
+    def _row(self):
+        return [{
+            "id": 10,
+            "email": "pending@example.com",
+            "province_id": 1,
+            "pending_province_id": 1,
+            "survey_type_id": 1,
+            "status": "pending",
+            "confirmed_at": None,
+            "confirm_token": "11111111-1111-1111-1111-111111111111",
+            "confirm_expires_at": "2099-01-01T00:00:00+00:00",
+            "confirm_email_sent_at": None,
+            "confirm_send_count": 0,
+            "confirm_last_attempt_at": None,
+            "last_subscribe_at": "2026-12-31T00:00:00+00:00",
+            "created_at": "2026-12-31T00:00:00+00:00",
+        }]
+
+    def _run(self, sb, mailer):
+        from agri_reminder import verification as verification_mod
+
+        heartbeats = []
+        with patch.dict(os.environ, {"SUPABASE_URL": "x", "SUPABASE_SERVICE_ROLE_KEY": "y"}, clear=False), patch.object(
+            verification_mod, "load_env", lambda: None
+        ), patch.object(verification_mod, "require_env", lambda name: "x"), patch.object(
+            verification_mod, "SupabaseClient", lambda *a, **k: sb
+        ), patch.object(verification_mod, "_cleanup_expired", lambda sb, now: (0, 0)), patch.object(
+            verification_mod, "_write_heartbeat", lambda sb, summary, **k: heartbeats.append(dict(summary))
+        ), patch.object(verification_mod, "_ping_healthcheck", lambda *a, **k: None), patch.object(
+            verification_mod, "create_mailer", lambda: mailer
+        ), patch.object(verification_mod.mailstate, "get_daily_stop", lambda *a, **k: None), patch.object(
+            verification_mod.mailstate, "acquire_lock", lambda *a, **k: (True, None)
+        ), patch.object(verification_mod.mailstate, "lock_owned_by", lambda *a, **k: True), patch.object(
+            verification_mod.mailstate, "release_lock", lambda *a, **k: None
+        ), patch.object(verification_mod.mailstate, "get_verification_sent_today", lambda *a, **k: 0), patch.object(
+            verification_mod.mailstate, "set_verification_sent_today", lambda *a, **k: None
+        ):
+            summary = verification_mod.run(verbose=False)
+        return summary, heartbeats
+
+    def test_premark_attempt_before_send_and_no_immediate_resend_on_state_failure(self):
+        sb = self._SB(self._row(), fail_sent_patch=True)
+        observed = {}
+
+        class FakeMailer:
+            def send(self, **kwargs):
+                observed["patch_count_at_send"] = len(sb.patches)
+                return "msg-1"
+
+            def close(self):
+                pass
+
+        summary, _heartbeats = self._run(sb, FakeMailer())
+        self.assertEqual(summary["sent"], 1)
+        self.assertEqual(summary["state_failed"], 1)
+        self.assertGreaterEqual(observed["patch_count_at_send"], 1)
+        first_patch = sb.patches[0][2]
+        self.assertEqual(first_patch["confirm_send_count"], 1)
+        self.assertIn("confirm_last_attempt_at", first_patch)
+        self.assertNotIn("confirm_email_sent_at", first_patch)
+
+    def test_permanent_failure_deletes_new_pending_row(self):
+        sb = self._SB(self._row())
+
+        class FakeMailer:
+            def send(self, **kwargs):
+                raise RecipientError("550 Invalid User", 550, permanent=True)
+
+            def close(self):
+                pass
+
+        summary, _heartbeats = self._run(sb, FakeMailer())
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(len(sb.deletes), 1)
+        self.assertEqual(sb.deletes[0][0], "subscribers")
+        self.assertEqual(sb.deletes[0][1]["id"], "eq.10")
+
+    def test_idle_no_due_does_not_acquire_mail_lock(self):
+        from agri_reminder import verification as verification_mod
+
+        sb = self._SB([])
+        heartbeats = []
+        with patch.dict(os.environ, {"SUPABASE_URL": "x", "SUPABASE_SERVICE_ROLE_KEY": "y"}, clear=False), patch.object(
+            verification_mod, "load_env", lambda: None
+        ), patch.object(verification_mod, "require_env", lambda name: "x"), patch.object(
+            verification_mod, "SupabaseClient", lambda *a, **k: sb
+        ), patch.object(verification_mod, "_cleanup_expired", lambda sb, now: (0, 0)), patch.object(
+            verification_mod, "_write_heartbeat", lambda sb, summary, **k: heartbeats.append(dict(summary))
+        ), patch.object(verification_mod, "_ping_healthcheck", lambda *a, **k: None), patch.object(
+            verification_mod.mailstate, "get_daily_stop", lambda *a, **k: None
+        ), patch.object(
+            verification_mod.mailstate,
+            "acquire_lock",
+            side_effect=AssertionError("idle verification must not acquire mail lock"),
+        ):
+            summary = verification_mod.run(verbose=False)
+        self.assertTrue(summary["idle_no_due"])
+        self.assertEqual(summary["due"], 0)
+        self.assertEqual(len(heartbeats), 1)
 
 
 if __name__ == "__main__":

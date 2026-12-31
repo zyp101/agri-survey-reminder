@@ -253,6 +253,16 @@ class MonitorTests(unittest.TestCase):
         row = {"value": {"finished_at": "2026-12-24T04:00:00+00:00", "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0}}
         self.assertEqual(evaluate_heartbeat(row, self.now), [])
 
+    def test_skipped_locked_heartbeat_is_abnormal(self):
+        from agri_reminder.monitor import evaluate_heartbeat_details
+        row = {"value": {
+            "finished_at": "2026-12-24T04:00:00+00:00",
+            "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0,
+            "skipped_locked": True, "lock_holder": "verification-x",
+        }}
+        codes = [c for c, _ in evaluate_heartbeat_details(row, self.now)]
+        self.assertIn("heartbeat_skipped_locked", codes)
+
     def test_stale_and_failures_detected(self):
         from agri_reminder.monitor import evaluate_heartbeat
         row = {"value": {"finished_at": "2026-12-22T04:00:00+00:00", "failed": 2, "log_failed": 1, "state_failed": 1, "deferred": 3}}

@@ -17,6 +17,8 @@ import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
 
+import requests
+
 from . import mailstate
 from .config import get_env, load_env, require_env
 from .mailer import FatalMailError, RateLimitError, RecipientError, create_mailer
@@ -58,6 +60,83 @@ def _write_heartbeat(sb: SupabaseClient, summary: dict, *, verbose: bool = True)
             print(f"⚠️ 写入验证邮件心跳失败：{exc}", file=sys.stderr)
 
 
+def _ping_healthcheck(summary: dict, *, verbose: bool = True) -> None:
+    """可选：配置 HEALTHCHECK_VERIFY_PING_URL 后向 Healthchecks.io 发送验证任务心跳。"""
+    url = (get_env("HEALTHCHECK_VERIFY_PING_URL") or "").strip()
+    if not url:
+        return
+    ok = not (
+        summary.get("failed")
+        or summary.get("state_failed")
+        or summary.get("rate_limited")
+        or summary.get("fatal_error")
+    )
+    target = url.rstrip("/") + ("" if ok else "/fail")
+    params = {"sent": summary.get("sent", 0), "failed": summary.get("failed", 0)}
+    try:
+        requests.get(target, params=params, timeout=10)
+    except Exception as exc:  # noqa: BLE001
+        if verbose:
+            print(f"⚠️ 验证任务 Healthcheck 心跳发送失败：{exc}", file=sys.stderr)
+
+
+def _cleanup_expired(sb: SupabaseClient, now_iso: str) -> tuple[int, int]:
+    """清理已过期的待验证记录；带条件过滤，避免把刚刚确认成功的订阅误删/误重置。"""
+    cleaned_deleted = 0
+    cleaned_reset = 0
+    try:
+        expired_rows = sb.select(
+            "subscribers",
+            "id,status,confirmed_at,confirm_expires_at",
+            params={
+                "status": "eq.pending",
+                "confirm_token": "not.is.null",
+                "confirm_expires_at": f"lt.{now_iso}",
+                "order": "id.asc",
+            },
+        )
+        for row in expired_rows[:500]:
+            row_id = int(row["id"])
+            if not row.get("confirmed_at"):
+                sb.delete(
+                    "subscribers",
+                    {
+                        "id": f"eq.{row_id}",
+                        "status": "eq.pending",
+                        "confirmed_at": "is.null",
+                        "confirm_token": "not.is.null",
+                        "confirm_expires_at": f"lt.{now_iso}",
+                    },
+                )
+                cleaned_deleted += 1
+            else:
+                patch_expired = {
+                    "status": "active",
+                    "confirm_token": None,
+                    "confirm_expires_at": None,
+                    "confirm_email_sent_at": None,
+                    "pending_province_id": None,
+                    "confirm_send_count": 0,
+                    "confirm_last_attempt_at": None,
+                    "confirm_last_error": None,
+                }
+                sb.patch(
+                    "subscribers",
+                    {
+                        "id": f"eq.{row_id}",
+                        "status": "eq.pending",
+                        "confirmed_at": "not.is.null",
+                        "confirm_token": "not.is.null",
+                        "confirm_expires_at": f"lt.{now_iso}",
+                    },
+                    patch_expired,
+                )
+                cleaned_reset += 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️ 清理过期待验证记录失败：{exc}", file=sys.stderr)
+    return cleaned_deleted, cleaned_reset
+
+
 def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True) -> dict:
     load_env()
     supabase_url = require_env("SUPABASE_URL")
@@ -68,7 +147,7 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
     ).rstrip("/")
 
     today_str = today_shanghai().isoformat()
-    max_daily = _env_int("MAX_DAILY_EMAILS", 200, 1, 300)
+    max_daily = _env_int("MAX_DAILY_EMAILS", 280, 1, 300)
     max_verification_per_day = _env_int("MAX_VERIFICATION_EMAILS_PER_DAY", 50, 0, 300)
     max_attempts = _env_int("VERIFY_MAX_ATTEMPTS", 5, 1, 20)
     cooldown_minutes = _env_int("VERIFY_RETRY_COOLDOWN_MINUTES", 15, 1, 1440)
@@ -183,15 +262,42 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
     lock_acquired = False
     lock_owner = f"verification-{uuid.uuid4().hex[:12]}"
     verification_sent_today = 0
+    cleaned_deleted = 0
+    cleaned_reset = 0
     if not dry_run:
+        # 清理过期记录只改数据库、不发信，不需要占用发信锁；带条件更新避免误伤刚确认的订阅。
+        cleaned_deleted, cleaned_reset = _cleanup_expired(sb, now_iso)
+
         stop = mailstate.get_daily_stop(sb, today_str)
         if stop:
             summary = _base_summary(
                 rate_limited=True,
                 skipped_due_to_stop=True,
                 stopped_reason=str(stop.get("reason") or "今日邮件服务已限流停止"),
+                cleaned_deleted=cleaned_deleted,
+                cleaned_reset=cleaned_reset,
             )
             _write_heartbeat(sb, summary, verbose=verbose)
+            _ping_healthcheck(summary, verbose=verbose)
+            if verbose:
+                print(json.dumps(summary, ensure_ascii=False))
+            return summary
+
+        # 没有到期的验证邮件时不申请发信锁，避免每 5 分钟占用锁并与 07:00 提醒任务冲突。
+        if not due_rows:
+            try:
+                verification_sent_today = mailstate.get_verification_sent_today(sb, today_str)
+            except Exception:
+                verification_sent_today = 0
+            summary = _base_summary(
+                skipped_due_to_cap=False,
+                idle_no_due=True,
+                cleaned_deleted=cleaned_deleted,
+                cleaned_reset=cleaned_reset,
+                verification_sent_today=verification_sent_today,
+            )
+            _write_heartbeat(sb, summary, verbose=verbose)
+            _ping_healthcheck(summary, verbose=verbose)
             if verbose:
                 print(json.dumps(summary, ensure_ascii=False))
             return summary
@@ -201,8 +307,11 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
             summary = _base_summary(
                 skipped_locked=True,
                 lock_holder=str((holder or {}).get("owner") or ""),
+                cleaned_deleted=cleaned_deleted,
+                cleaned_reset=cleaned_reset,
             )
             _write_heartbeat(sb, summary, verbose=verbose)
+            _ping_healthcheck(summary, verbose=verbose)
             if verbose:
                 print(json.dumps(summary, ensure_ascii=False))
             return summary
@@ -249,10 +358,10 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
         yielded_lock = False
 
         for idx, row in enumerate(selected):
-            # 提醒任务可能抢占发信锁；每封发送前确认锁仍属于本任务，若已被接管则立即让出，避免并发占用同一个 SMTP 账号。
+            # 发送前确认发信锁仍属于本任务；若锁已丢失则立即让出，避免并发占用同一个 SMTP 账号。
             if not dry_run and not mailstate.lock_owned_by(sb, lock_owner):
                 yielded_lock = True
-                print("⚠️ 发信锁已被提醒任务接管，验证任务提前让出剩余发送，等待下一轮验证触发。", file=sys.stderr)
+                print("⚠️ 发信锁已不再属于本任务，验证任务提前让出剩余发送，等待下一轮验证触发。", file=sys.stderr)
                 break
             email = str(row.get("email") or "")
             token = row.get("confirm_token")
@@ -309,8 +418,28 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                 continue
 
             attempts = int(row.get("confirm_send_count") or 0)
+            previous_attempt_at = row.get("confirm_last_attempt_at")
             current_rate_limited = False
             current_fatal_error = False
+
+            # 发送前先落库本轮尝试次数与时间：即使发信后状态更新失败，下一轮也会先等待冷却时间，
+            # 避免每 5 分钟重复发送同一封验证邮件。
+            attempt_at = datetime.now(timezone.utc).isoformat()
+            try:
+                sb.patch(
+                    "subscribers",
+                    {"id": f"eq.{row_id}"},
+                    {
+                        "confirm_send_count": attempts + 1,
+                        "confirm_last_attempt_at": attempt_at,
+                        "confirm_last_error": None,
+                    },
+                )
+            except Exception as exc:  # noqa: BLE001
+                state_failed += 1
+                print(f"⚠️ 发送前写入验证尝试记录失败，跳过 {email}: {exc}", file=sys.stderr)
+                continue
+
             try:
                 assert mailer is not None
                 message_id = mailer.send(
@@ -327,8 +456,6 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                         {"id": f"eq.{row_id}"},
                         {
                             "confirm_email_sent_at": sent_at,
-                            "confirm_send_count": attempts + 1,
-                            "confirm_last_attempt_at": sent_at,
                             "confirm_last_error": None,
                         },
                     )
@@ -351,37 +478,100 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                 rate_limit_reason = str(exc)[:500]
                 print(f"🛑 验证邮件触发限流，立即停止今日剩余发送：{exc}", file=sys.stderr)
                 try:
+                    sb.patch(
+                        "subscribers",
+                        {"id": f"eq.{row_id}"},
+                        {
+                            "confirm_send_count": attempts,
+                            "confirm_last_attempt_at": previous_attempt_at,
+                            "confirm_last_error": rate_limit_reason,
+                        },
+                    )
+                except Exception as patch_exc:  # noqa: BLE001
+                    state_failed += 1
+                    print(f"⚠️ 回退验证尝试次数失败 {email}: {patch_exc}", file=sys.stderr)
+                try:
                     mailstate.set_daily_stop(sb, today_str, rate_limit_reason, "verification")
                 except Exception as stop_exc:  # noqa: BLE001
                     state_failed += 1
                     print(f"⚠️ 写入今日限流停止标记失败：{stop_exc}", file=sys.stderr)
                 current_rate_limited = True
             except FatalMailError as exc:
-                # 认证失败/全局故障：立即停止整轮，不累计订阅者重试次数或错误。
+                # 认证失败/全局故障：立即停止整轮，回退订阅者重试次数或错误。
                 failed += 1
                 fatal_error = True
                 fatal_reason = str(exc)[:500]
                 current_fatal_error = True
                 print(f"🛑 验证邮件服务致命错误，立即停止本轮：{exc}", file=sys.stderr)
-            except Exception as exc:  # noqa: BLE001 - 单封失败不中断整批
-                failed += 1
-                print(f"❌ 验证邮件发送失败 {email}: {exc}", file=sys.stderr)
-                attempt_at = datetime.now(timezone.utc).isoformat()
-                patch: dict = {
-                    "confirm_send_count": attempts + 1,
-                    "confirm_last_attempt_at": attempt_at,
-                    "confirm_last_error": str(exc)[:500],
-                }
-                permanent = isinstance(exc, RecipientError) and exc.permanent
-                if permanent:
-                    patch["confirm_token"] = None
-                    patch["confirm_expires_at"] = None
-                    patch["confirm_email_sent_at"] = None
                 try:
-                    sb.patch("subscribers", {"id": f"eq.{row_id}"}, patch)
+                    sb.patch(
+                        "subscribers",
+                        {"id": f"eq.{row_id}"},
+                        {
+                            "confirm_send_count": attempts,
+                            "confirm_last_attempt_at": previous_attempt_at,
+                            "confirm_last_error": fatal_reason,
+                        },
+                    )
                 except Exception as patch_exc:  # noqa: BLE001
                     state_failed += 1
-                    print(f"⚠️ 更新验证邮件失败记录失败 {email}: {patch_exc}", file=sys.stderr)
+                    print(f"⚠️ 回退验证尝试次数失败 {email}: {patch_exc}", file=sys.stderr)
+            except Exception as exc:  # noqa: BLE001 - 单封失败不中断整批
+                failed += 1
+                error_text = str(exc)[:500]
+                print(f"❌ 验证邮件发送失败 {email}: {exc}", file=sys.stderr)
+                permanent = isinstance(exc, RecipientError) and exc.permanent
+                if permanent:
+                    if row.get("status") == "pending" and not row.get("confirmed_at"):
+                        # 新订阅邮箱永久无效：直接删除 pending 行，避免永久卡在“等待发送”。
+                        try:
+                            sb.delete("subscribers", {"id": f"eq.{row_id}"})
+                        except Exception as patch_exc:  # noqa: BLE001
+                            state_failed += 1
+                            print(f"⚠️ 删除无效待验证订阅失败 {email}: {patch_exc}", file=sys.stderr)
+                            try:
+                                sb.patch(
+                                    "subscribers",
+                                    {"id": f"eq.{row_id}"},
+                                    {
+                                        "confirm_token": None,
+                                        "confirm_expires_at": None,
+                                        "confirm_email_sent_at": None,
+                                        "confirm_last_error": error_text,
+                                    },
+                                )
+                            except Exception:
+                                pass
+                    else:
+                        # 老订阅重新提交/切换省份时验证失败：恢复原生效订阅，避免永久停在 pending。
+                        try:
+                            sb.patch(
+                                "subscribers",
+                                {"id": f"eq.{row_id}"},
+                                {
+                                    "status": "active",
+                                    "pending_province_id": None,
+                                    "confirm_token": None,
+                                    "confirm_expires_at": None,
+                                    "confirm_email_sent_at": None,
+                                    "confirm_send_count": 0,
+                                    "confirm_last_attempt_at": None,
+                                    "confirm_last_error": error_text,
+                                },
+                            )
+                        except Exception as patch_exc:  # noqa: BLE001
+                            state_failed += 1
+                            print(f"⚠️ 恢复原生效订阅失败 {email}: {patch_exc}", file=sys.stderr)
+                else:
+                    try:
+                        sb.patch(
+                            "subscribers",
+                            {"id": f"eq.{row_id}"},
+                            {"confirm_last_error": error_text},
+                        )
+                    except Exception as patch_exc:  # noqa: BLE001
+                        state_failed += 1
+                        print(f"⚠️ 更新验证邮件失败记录失败 {email}: {patch_exc}", file=sys.stderr)
 
             if current_rate_limited or current_fatal_error:
                 break
@@ -399,53 +589,6 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                 if verbose:
                     print(f"⏳ 已处理 {idx + 1}/{len(selected)} 封验证邮件，休息 {batch_interval} 秒后继续")
                 time.sleep(batch_interval)
-
-        # 清理已过期的待验证记录：未验证成功的 pending 行直接删除；active 行的过期待切换省份字段清空。
-        cleaned_deleted = 0
-        cleaned_reset = 0
-        if not dry_run:
-            try:
-                expired_rows = sb.select(
-                    "subscribers",
-                    "id,status,confirmed_at,confirm_expires_at",
-                    params={
-                        "confirm_token": "not.is.null",
-                        "confirm_expires_at": f"lt.{now_iso}",
-                        "order": "id.asc",
-                    },
-                )
-                for row in expired_rows[:500]:
-                    row_id = int(row["id"])
-                    if row.get("status") == "pending" and not row.get("confirmed_at"):
-                        try:
-                            sb.delete("subscribers", {"id": f"eq.{row_id}"})
-                            cleaned_deleted += 1
-                        except Exception as exc:  # noqa: BLE001
-                            print(f"⚠️ 清理过期待验证订阅失败 id={row_id}: {exc}", file=sys.stderr)
-                    else:
-                        try:
-                            patch_expired = {
-                                "confirm_token": None,
-                                "confirm_expires_at": None,
-                                "confirm_email_sent_at": None,
-                                "pending_province_id": None,
-                                "confirm_send_count": 0,
-                                "confirm_last_attempt_at": None,
-                                "confirm_last_error": None,
-                            }
-                            # 曾经 active 的订阅（重新订阅/切换省份未验证即过期）恢复原省份订阅，避免永久停在 pending。
-                            if row.get("status") == "pending" and row.get("confirmed_at"):
-                                patch_expired["status"] = "active"
-                            sb.patch(
-                                "subscribers",
-                                {"id": f"eq.{row_id}"},
-                                patch_expired,
-                            )
-                            cleaned_reset += 1
-                        except Exception as exc:  # noqa: BLE001
-                            print(f"⚠️ 清理过期待切换省份失败 id={row_id}: {exc}", file=sys.stderr)
-            except Exception as exc:  # noqa: BLE001
-                print(f"⚠️ 查询过期待验证记录失败：{exc}", file=sys.stderr)
 
         summary = _base_summary(
             due=len(due_rows),
@@ -472,6 +615,7 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
             summary["fatal_reason"] = fatal_reason
         if not dry_run:
             _write_heartbeat(sb, summary, verbose=verbose)
+            _ping_healthcheck(summary, verbose=verbose)
         if verbose:
             print(json.dumps(summary, ensure_ascii=False))
         if rate_limited:

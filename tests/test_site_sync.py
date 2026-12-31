@@ -18,6 +18,16 @@ class SiteSyncTests(unittest.TestCase):
                 docs = normalized(ROOT / "docs" / name)
                 self.assertEqual(web, docs, f"docs/{name} 与 web/{name} 不一致，请先执行 python -m agri_reminder.build_site")
 
+    def test_generated_at_reused_when_content_unchanged(self):
+        from agri_reminder.build_site import stabilize_generated_at
+
+        data = {"provinces": [{"id": 1}], "tasks": [], "generated_at": "new"}
+        existing = {"provinces": [{"id": 1}], "tasks": [], "generated_at": "old"}
+        self.assertEqual(stabilize_generated_at(data, existing, "new"), "old")
+        changed = {"provinces": [{"id": 1}, {"id": 2}], "tasks": [], "generated_at": "new"}
+        self.assertEqual(stabilize_generated_at(changed, existing, "new"), "new")
+        self.assertEqual(stabilize_generated_at(data, None, "new"), "new")
+
 
 if __name__ == "__main__":
     unittest.main()
