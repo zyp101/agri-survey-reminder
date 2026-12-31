@@ -152,7 +152,11 @@ class TaskLogicTests(unittest.TestCase):
         self.assertEqual(urgent_same_day[0]["deadline_stage"], "city")
 
     def test_render_escapes_table_no_once(self):
-        views = build_task_views([{**self.tasks[0], "table_no": "A&B<1>"}], {}, date(2026, 7, 18))
+        views = build_task_views(
+            [{**self.tasks[0], "table_no": "A&B<1>", "period": "季&节", "unit": "总队<1>"}],
+            {},
+            date(2026, 7, 18),
+        )
         urgent, nonurgent, exempt = split_views(views)
         subject, html, text = render_email(
             province_name="安徽省",
@@ -163,6 +167,7 @@ class TaskLogicTests(unittest.TestCase):
             exempt=exempt,
         )
         self.assertIn("A&amp;B&lt;1&gt;", html)
+        self.assertIn("季&amp;节 · 总队&lt;1&gt;", html)
         self.assertNotIn("&amp;amp;", html)
 
     def test_monitor_verification_heartbeat_and_backlog(self):

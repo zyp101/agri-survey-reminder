@@ -177,6 +177,7 @@
 <script>
 (function () {
   const CFG = window.APP_CONFIG || {};
+  const LIBRARY_CACHE_TTL_MS = 60 * 1000;
   const state = {
     data: { survey_types: [], provinces: [], tasks: [], task_inheritance: [] },
     selectedSurveyType: null,
@@ -184,6 +185,7 @@
     activeMonth: 'all',
     isLive: false,
     libraryCache: new Map(),
+    libraryCacheAt: new Map(),
     libraryErrors: new Map(),
     librarySeq: 0
   };
@@ -316,7 +318,8 @@
 
   async function fetchEffectiveLibrary(provinceId, surveyTypeId) {
     const key = `${provinceId}:${surveyTypeId}`;
-    if (state.libraryCache.has(key)) return state.libraryCache.get(key);
+    const cached = getCachedLibrary(key);
+    if (cached) return cached;
     if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) throw new Error('未配置 Supabase');
     const headers = {
       apikey: CFG.supabaseAnonKey,
@@ -336,12 +339,24 @@
     const raw = await resp.json();
     const library = normalizeLibrary(raw || {}, provinceId, surveyTypeId);
     state.libraryCache.set(key, library);
+    state.libraryCacheAt.set(key, Date.now());
     state.libraryErrors.delete(key);
     return library;
   }
 
   function libraryKey(provinceId, surveyTypeId) {
     return `${Number(provinceId)}:${Number(surveyTypeId)}`;
+  }
+
+  function getCachedLibrary(key) {
+    if (!state.libraryCache.has(key)) return null;
+    const fetchedAt = Number(state.libraryCacheAt.get(key) || 0);
+    if (Date.now() - fetchedAt > LIBRARY_CACHE_TTL_MS) {
+      state.libraryCache.delete(key);
+      state.libraryCacheAt.delete(key);
+      return null;
+    }
+    return state.libraryCache.get(key);
   }
 
   function resolveLibraryLocal(provinceId, surveyTypeId) {
@@ -376,7 +391,8 @@
   async function ensureLibrary(provinceId, surveyTypeId) {
     if (!state.isLive) return resolveLibraryLocal(provinceId, surveyTypeId);
     const key = libraryKey(provinceId, surveyTypeId);
-    if (state.libraryCache.has(key)) return state.libraryCache.get(key);
+    const cached = getCachedLibrary(key);
+    if (cached) return cached;
     try {
       return await fetchEffectiveLibrary(provinceId, surveyTypeId);
     } catch (err) {
@@ -394,7 +410,7 @@
       return;
     }
     const key = libraryKey(provinceId, surveyTypeId);
-    if (!state.libraryCache.has(key) && !state.libraryErrors.has(key)) {
+    if (!getCachedLibrary(key) && !state.libraryErrors.has(key)) {
       updateSubscribeAvailability();
       render();
       try {
@@ -472,7 +488,8 @@
   function resolveLibrary(provinceId, surveyTypeId) {
     if (!state.isLive) return resolveLibraryLocal(provinceId, surveyTypeId);
     const key = libraryKey(provinceId, surveyTypeId);
-    if (state.libraryCache.has(key)) return state.libraryCache.get(key);
+    const cached = getCachedLibrary(key);
+    if (cached) return cached;
     return { tasks: [], inherited: false, sourceProvinceId: null, sourceTypeId: null, sourceProvinceName: '', sourceTypeName: '', loading: true };
   }
 
@@ -849,6 +866,13 @@
       onSelectChange();
     });
     $('subscribeForm').addEventListener('submit', handleSubscribe);
+
+    // 任务库缓存有效期 1 分钟：定时检查当前选择，过期后自动重新拉取并刷新页面。
+    window.setInterval(() => {
+      if (!state.isLive || !state.selectedProvince || !state.selectedSurveyType) return;
+      const key = libraryKey(state.selectedProvince, state.selectedSurveyType);
+      if (!getCachedLibrary(key)) refreshLibraryAndRender();
+    }, 30 * 1000);
 
     try {
       let data = null;

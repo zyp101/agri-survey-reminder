@@ -1044,11 +1044,11 @@ begin
 end;
 $$;
 
--- 发信互斥锁：原子获取/释放，避免提醒与验证任务同时发信。
+-- 发信互斥锁：原子获取/释放，避免提醒与验证任务同时发信；任何任务都不能抢占未过期的锁。
+drop function if exists public.acquire_mail_lock(text, integer, boolean);
 create or replace function public.acquire_mail_lock(
   p_owner text,
-  p_ttl_minutes integer default 120,
-  p_preempt_verification boolean default false
+  p_ttl_minutes integer default 120
 )
 returns jsonb
 language plpgsql
@@ -1089,8 +1089,7 @@ begin
 
   if v_holder_owner = ''
      or v_expires is null
-     or v_expires <= v_now
-     or (coalesce(p_preempt_verification, false) and v_holder_owner like 'verification%') then
+     or v_expires <= v_now then
     v_new := jsonb_build_object(
       'owner', v_owner,
       'started_at', v_now,
@@ -1385,7 +1384,7 @@ revoke all on function public.confirm_task_reminder(uuid) from public;
 revoke all on function public.unsubscribe_by_token(uuid) from public;
 revoke all on function public.resolve_task_library_source(bigint, bigint) from public;
 revoke all on function public.get_effective_task_library(bigint, bigint) from public;
-revoke all on function public.acquire_mail_lock(text, integer, boolean) from public, anon, authenticated;
+revoke all on function public.acquire_mail_lock(text, integer) from public, anon, authenticated;
 revoke all on function public.release_mail_lock(text) from public, anon, authenticated;
 revoke all on function public.cleanup_subscribe_rate_events(integer) from public, anon, authenticated;
 revoke all on function public.detach_inherited_library(bigint, bigint) from public, anon;
@@ -1403,7 +1402,7 @@ grant execute on function public.subscribe_task_reminder(text, bigint, text, big
 grant execute on function public.confirm_task_reminder(uuid) to anon, authenticated;
 grant execute on function public.unsubscribe_by_token(uuid) to anon, authenticated;
 grant execute on function public.get_effective_task_library(bigint, bigint) to anon, authenticated;
-grant execute on function public.acquire_mail_lock(text, integer, boolean) to service_role;
+grant execute on function public.acquire_mail_lock(text, integer) to service_role;
 grant execute on function public.release_mail_lock(text) to service_role;
 grant execute on function public.cleanup_subscribe_rate_events(integer) to service_role;
 grant execute on function public.detach_inherited_library(bigint, bigint) to authenticated;

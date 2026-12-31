@@ -160,9 +160,7 @@ def run(
                 _ping_healthcheck(summary, verbose=verbose)
                 return summary
 
-        locked, holder = mailstate.acquire_lock(
-            sb, lock_owner, ttl_minutes=190, preempt_verification=True
-        )
+        locked, holder = mailstate.acquire_lock(sb, lock_owner, ttl_minutes=190)
         if not locked:
             summary = _skipped_summary(
                 skipped_locked=True,

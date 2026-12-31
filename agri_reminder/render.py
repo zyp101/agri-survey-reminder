@@ -51,7 +51,7 @@ def _view_html(view: dict) -> str:
       <div style="font-size:13px;color:#4b5563;line-height:1.7">
         截止日期：{escape(date_text)}（最近节点：{stage_label}）<br>
         市县上报：{escape(city_text)}　省级上报：{escape(province_text)}
-        {f'<br>{escape(meta)}' if meta else ''}
+        {f'<br>{meta}' if meta else ''}
         {f'<br>备注：{note}' if note else ''}
       </div>
     </div>"""

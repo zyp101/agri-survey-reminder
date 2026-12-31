@@ -113,10 +113,8 @@ def acquire_lock(
     sb,
     owner: str,
     ttl_minutes: int,
-    *,
-    preempt_verification: bool = False,
 ) -> tuple[bool, dict | None]:
-    """原子获取发信互斥锁；preempt_verification=True 时提醒任务可抢占验证任务的锁。
+    """原子获取发信互斥锁，不抢占任何未过期的锁（包括验证任务）。
 
     获取逻辑在数据库函数 acquire_mail_lock 中通过行锁完成，避免多个任务同时读到“无锁”后
     同时写入造成重复发信。调用方应传入带随机后缀的唯一 owner。
@@ -126,7 +124,6 @@ def acquire_lock(
         {
             "p_owner": str(owner),
             "p_ttl_minutes": max(1, int(ttl_minutes)),
-            "p_preempt_verification": bool(preempt_verification),
         },
     )
     if isinstance(result, list):
