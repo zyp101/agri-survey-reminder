@@ -130,7 +130,7 @@
           <div class="row">
             <div class="field"><label for="provinceName">省份名称</label><input id="provinceName" placeholder="例如：安徽省" required></div>
             <div class="field"><label for="provinceCode">省份简称代码</label><input id="provinceCode" placeholder="例如：AH"></div>
-            <div class="field"><label for="provinceRegionCode">行政区划代码（两位）</label><input id="provinceRegionCode" placeholder="例如：34" maxlength="2" inputmode="numeric" pattern="[0-9]{2}" required></div>
+            <div class="field"><label for="provinceRegionCode">行政区划代码（两位）</label><input id="provinceRegionCode" placeholder="例如：34" maxlength="2" pattern="[0-9]{2}" required></div>
             <div class="field"><label>状态</label><label style="display:flex;gap:6px;align-items:center;height:38px"><input id="provinceActive" type="checkbox" checked style="width:auto"> 启用</label></div>
           </div>
           <div class="actions">
@@ -139,7 +139,7 @@
           </div>
           <div id="provinceMsg" class="msg"></div>
         </form>
-        <div class="hint">列表“序号”按行政区划代码显示（如安徽省为 34，新疆生产建设兵团为 66）；行政区划代码同时用于生成录入员用户名，请填写两位数字；省份简称代码用于内部标识（如 AH）。</div>
+        <div class="hint">列表“序号”即行政区划代码前两位（如安徽省为 34），统一保存在省份信息中，用于生成录入员用户名和账号显示；省份简称代码用于内部标识（如 AH）。已创建录入员账号的省份不可修改行政区划代码。</div>
       </div>
       <div class="card">
         <div class="split"><h2>省份列表</h2><span class="muted" id="provinceCount"></span></div>
@@ -648,17 +648,17 @@
     return tasksForPair(provinceId, typeId).filter(t => t.active !== false);
   }
 
-  function isProvinceActive(id) {
-    const p = state.provinces.find(x => Number(x.id) === Number(id));
-    return Boolean(p && p.active);
+  function isProvinceActive(provinceId) {
+    const p = state.provinces.find(x => Number(x.id) === Number(provinceId));
+    return Boolean(p && p.active !== false);
   }
 
-  function isTypeActive(id) {
-    const t = state.surveyTypes.find(x => Number(x.id) === Number(id));
-    return Boolean(t && t.active);
+  function isTypeActive(typeId) {
+    const t = state.surveyTypes.find(x => Number(x.id) === Number(typeId));
+    return Boolean(t && t.active !== false);
   }
 
-  function resolveEffectiveLibrary(provinceId, typeId, requireActive = false) {
+  function resolveEffectiveLibrary(provinceId, typeId) {
     const startProvince = Number(provinceId);
     const startType = Number(typeId);
     let currentProvince = startProvince;
@@ -666,9 +666,8 @@
     const seen = new Set();
     while (!seen.has(`${currentProvince}:${currentType}`)) {
       seen.add(`${currentProvince}:${currentType}`);
-      if (requireActive && (!isProvinceActive(currentProvince) || !isTypeActive(currentType))) {
-        return null;
-      }
+      // 与数据库/提醒任务保持一致：每一级来源省份和业务都必须启用。
+      if (!isProvinceActive(currentProvince) || !isTypeActive(currentType)) break;
       const own = activeTasksForPair(currentProvince, currentType);
       if (own.length) {
         return {
@@ -817,7 +816,8 @@
   }
 
   function provinceRegionCode(p) {
-    return String(p.region_code || '').trim();
+    const code = String((p && p.region_code) || '').trim();
+    return /^\d{2}$/.test(code) ? code : '';
   }
 
   window.toggleProvinceSort = () => {
@@ -855,7 +855,7 @@
     $('provinceEditId').value = p.id;
     $('provinceName').value = p.name || '';
     $('provinceCode').value = p.code || '';
-    $('provinceRegionCode').value = p.region_code || '';
+    $('provinceRegionCode').value = provinceRegionCode(p);
     $('provinceActive').checked = Boolean(p.active);
     msg('provinceMsg', '', true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -904,9 +904,9 @@
       active: $('provinceActive').checked
     };
     if (!payload.name) return msg('provinceMsg', '请输入省份名称。', false);
-    if (!/^\d{2}$/.test(regionCode)) return msg('provinceMsg', '行政区划代码必须是两位数字，例如安徽省填 34、兵团填 66。', false);
-    if (state.provinces.some(p => Number(p.id) !== Number(state.editingProvinceId) && String(p.region_code || '') === regionCode)) {
-      return msg('provinceMsg', `行政区划代码 ${regionCode} 已被其他省份占用，请检查后重试。`, false);
+    if (!/^\d{2}$/.test(regionCode)) return msg('provinceMsg', '行政区划代码必须是两位数字，例如安徽省填 34。', false);
+    if (state.provinces.some(p => Number(p.id) !== Number(state.editingProvinceId) && provinceRegionCode(p) === regionCode)) {
+      return msg('provinceMsg', `行政区划代码 ${regionCode} 已被其他省份使用，请检查。`, false);
     }
     try {
       if (state.editingProvinceId) {
@@ -939,8 +939,12 @@
       $('taskInheritHint').textContent = `当前任务库有启用中的自有任务 ${activeOwn.length} 条，展示和提醒优先使用本库任务。`;
     } else if (own.length) {
       $('taskInheritHint').textContent = eff
-        ? `当前任务库有 ${own.length} 条自有任务但均已停用；展示和提醒将继承“${eff.label}”（${eff.count} 条）。下表同时显示本省停用任务（可重新启用、编辑或删除）与当前继承生效任务（只读）。`
+        ? `当前任务库有 ${own.length} 条自有任务但均已停用；展示和提醒将继承“${eff.label}”（${eff.count} 条）。下表同时显示本省停用任务（可重新启用、编辑或删除）与当前继承生效任务（可直接编辑、启用/停用或删除，首次操作会自动复制为本省独立任务库并解除继承）。`
         : `当前任务库有 ${own.length} 条自有任务但均已停用，且未配置有效继承；下表仍显示自有任务，可重新启用。`;
+      if (eff && copyBtn) {
+        copyBtn.textContent = `复制为本省任务库（${eff.count} 条）并解除继承`;
+        copyBtn.classList.remove('hidden');
+      }
     } else if (eff) {
       $('taskInheritHint').textContent = `当前任务库暂无自有任务，下表显示继承自“${eff.label}”的任务（${eff.count} 条）。继承任务不是只读：可直接在本省编辑、启用/停用或删除；首次操作会把继承任务复制为本省独立任务库并解除继承关系，不会影响来源省。也可点击下方按钮一次性复制后再编辑。`;
       if (copyBtn) {
@@ -997,7 +1001,7 @@
           <button type="button" class="danger small" onclick="deleteTask(${Number(t.id)})">删除</button>
         </div></td>
       </tr>`).join('');
-      const divider = `<tr><td colspan="7" style="background:#f8fafc;font-weight:700;color:#475569;line-height:1.8">以下为当前生效的继承来源任务（来源：${esc(eff.label)}，共 ${eff.tasks.length} 条；只读，本省启用自有任务后自动优先使用自有任务）</td></tr>`;
+      const divider = `<tr><td colspan="7" style="background:#f8fafc;font-weight:700;color:#475569;line-height:1.8">以下为当前生效的继承来源任务（来源：${esc(eff.label)}，共 ${eff.tasks.length} 条；可直接编辑、启用/停用或删除，首次操作会把继承任务复制为本省独立任务库并解除继承）</td></tr>`;
       const inhRows = inhList.map(t => `
       <tr>
         <td>${esc(t.id)}</td>
@@ -1006,7 +1010,11 @@
         <td>${esc(t.period || '')}</td>
         <td>${esc(t.default_city_md || '—')} / ${esc(t.default_province_md || '—')}</td>
         <td><span class="tag ${t.exempt ? 'off' : 'on'}">${t.exempt ? '免报' : '继承生效'}</span></td>
-        <td><span class="muted">继承只读</span></td>
+        <td><div class="actions">
+          <button type="button" class="secondary small" onclick="editInheritedTask(${Number(t.id)})">编辑</button>
+          <button type="button" class="secondary small" onclick="toggleInheritedTask(${Number(t.id)}, ${t.active ? 'false' : 'true'})">${t.active ? '停用' : '启用'}</button>
+          <button type="button" class="danger small" onclick="deleteInheritedTask(${Number(t.id)})">删除</button>
+        </div></td>
       </tr>`).join('');
       body.innerHTML = ownRows + (inhList.length ? divider + inhRows : '');
       return;
@@ -1065,28 +1073,28 @@
   async function materializeInheritedLibrary(confirmText) {
     const lib = selectedTaskLibrary();
     if (!lib.provinceId || !lib.typeId) return { ok: false };
-    if (tasksForPair(lib.provinceId, lib.typeId).length) return { ok: true, detached: false, idMap: new Map() };
+    if (activeTasksForPair(lib.provinceId, lib.typeId).length) return { ok: true, detached: false, idMap: new Map() };
     const eff = resolveEffectiveLibrary(lib.provinceId, lib.typeId);
     if (!eff || !eff.inherited) return { ok: true, detached: false, idMap: new Map() };
     const text = confirmText || `将把继承自“${eff.label}”的 ${eff.count} 条任务复制为本省独立任务库并解除继承关系，不影响来源省。是否继续？`;
     if (!window.confirm(text)) return { ok: false, cancelled: true };
+    // 复制任务 + 解除继承在数据库事务中原子完成，避免中途失败产生半成品状态。
     const result = await api('/rest/v1/rpc/detach_inherited_library', {
       method: 'POST',
       body: JSON.stringify({ p_province_id: lib.provinceId, p_survey_type_id: lib.typeId })
     });
-    if (!result || result.ok === false) throw new Error((result && result.message) || '复制继承任务失败，请重试。');
-    await loadBaseData();
-    if (!result.detached) return { ok: true, detached: false, idMap: new Map(), copied: 0, reason: result.reason || '' };
+    if (!result || result.ok !== true) throw new Error('复制继承任务或解除继承失败，请重试。');
     const idMap = new Map(
-      Object.entries(result.id_map || {}).map(([from, to]) => [Number(from), Number(to)])
+      Object.entries(result.id_map || {}).map(([srcId, newId]) => [Number(srcId), Number(newId)])
     );
-    return { ok: true, detached: true, idMap, copied: Number(result.copied || 0) };
+    await loadBaseData();
+    return { ok: true, detached: Boolean(result.detached), idMap };
   }
 
   async function materializeForTask(id, actionLabel) {
     const lib = selectedTaskLibrary();
-    const own = tasksForPair(lib.provinceId, lib.typeId);
-    if (own.length) return { ok: true, taskId: Number(id), detached: false };
+    const activeOwn = activeTasksForPair(lib.provinceId, lib.typeId);
+    if (activeOwn.length) return { ok: true, taskId: Number(id), detached: false };
     const eff = resolveEffectiveLibrary(lib.provinceId, lib.typeId);
     if (!eff || !eff.inherited) return { ok: true, taskId: Number(id), detached: false };
     const actionText = actionLabel === 'edit' ? '编辑' : (actionLabel === 'toggle' ? '启用/停用' : '删除');
@@ -1272,7 +1280,7 @@
     tp.innerHTML = scopedProvinces.map(p => `<option value="${Number(p.id)}">${esc(p.name)}${isClerk ? '（本省）' : (p.active ? '' : '（停用）')}</option>`).join('');
     tp.disabled = Boolean(isClerk);
     tt.innerHTML = state.surveyTypes.map(t => `<option value="${Number(t.id)}">${esc(t.name)}${t.active ? '' : '（停用）'}</option>`).join('');
-    sp.innerHTML = state.provinces.filter(p => p.active).map(p => `<option value="${Number(p.id)}">${esc(p.name)}</option>`).join('');
+    sp.innerHTML = state.provinces.map(p => `<option value="${Number(p.id)}">${esc(p.name)}${p.active ? '' : '（停用）'}</option>`).join('');
     const m = masterIds();
     if (isClerk) tp.value = String(state.provinceId);
     else if (curTp && state.provinces.some(p => String(p.id) === curTp)) tp.value = curTp;
@@ -1296,18 +1304,18 @@
     const own = tasksForPair(pid, tid);
     const activeOwn = activeTasksForPair(pid, tid);
     if (activeOwn.length) return `<span class="tag on">自有任务 ${activeOwn.length} 条（优先使用）</span>`;
+    if (!isProvinceActive(pid) || !isTypeActive(tid)) return '<span class="tag off">目标省份或业务已停用</span>';
     if (own.length && !activeOwn.length) {
-      const eff = resolveEffectiveLibrary(pid, tid);
+      const eff = resolveEffectiveLibrary(pid, tid, true);
       return eff
         ? `<span class="tag off">自有任务均已停用（当前按继承：${esc(eff.label)}）</span>`
         : '<span class="tag off">自有任务均已停用（未配置有效继承）</span>';
     }
     if (!cur) return '<span class="tag">未继承</span>';
     if (!isProvinceActive(cur.source_province_id)) return '<span class="tag off">来源省份已停用</span>';
-    if (!isTypeActive(cur.source_survey_type_id)) return '<span class="tag off">来源业务已停用</span>';
     const eff = resolveEffectiveLibrary(pid, tid, true);
     if (eff) return `<span class="tag on">生效：${esc(eff.label)}（${eff.count} 条）</span>`;
-    return '<span class="tag off">来源暂无有效任务库</span>';
+    return '<span class="tag off">来源暂无可用任务或已停用</span>';
   }
 
   function renderInheritance() {
@@ -1361,13 +1369,13 @@
     const pid = Number($('inheritTargetProvince').value || 0);
     const tid = Number($('inheritTargetType').value || 0);
     const spSel = $('inheritSourceProvince');
-    const prev = preferredProvinceId != null ? Number(preferredProvinceId) : Number(spSel.value || 0);
-    const curSaved = state.inheritance.find(x => Number(x.province_id) === pid && Number(x.survey_type_id) === tid);
-    const savedSourceId = curSaved ? Number(curSaved.source_province_id) : 0;
-    const candidates = state.provinces.filter(p => Number(p.id) !== pid && (p.active || Number(p.id) === savedSourceId));
+    const savedSourceId = preferredProvinceId != null ? Number(preferredProvinceId) : 0;
+    const prev = savedSourceId || Number(spSel.value || 0);
+    // 只列出启用中的其他省份；若当前已保存来源后来停用，仍保留在列表中并标注“停用”，避免编辑时静默换源。
+    const candidates = state.provinces.filter(p => Number(p.id) !== pid && (p.active !== false || Number(p.id) === savedSourceId));
     spSel.innerHTML = candidates.length
       ? candidates.map(p => `<option value="${Number(p.id)}">${esc(p.name)}${p.active ? '' : '（停用）'}</option>`).join('')
-      : '<option value="">暂无其他省份可选</option>';
+      : '<option value="">暂无其他启用省份可选</option>';
     if (prev && candidates.some(p => Number(p.id) === prev)) spSel.value = String(prev);
     else if (candidates.length) spSel.value = String(candidates[0].id);
     else spSel.value = '';
@@ -1385,8 +1393,7 @@
     const eff = resolveEffectiveLibrary(pid, tid, true);
     let effectText = '';
     if (ownActive) effectText = `目标库有 ${ownActive} 条启用中的自有任务，优先使用自有任务`;
-    else if (cur && !isProvinceActive(cur.source_province_id)) effectText = '来源省份已停用，当前继承不生效';
-    else if (cur && !isTypeActive(cur.source_survey_type_id)) effectText = '来源业务已停用，当前继承不生效';
+    else if (!isProvinceActive(pid) || !isTypeActive(tid)) effectText = '目标省份或业务已停用，暂不生效';
     else if (eff) effectText = `按已保存配置当前生效：${eff.label}（${eff.count} 条）`;
     else effectText = '按已保存配置当前没有可用任务';
     $('inheritFormStatus').textContent = `目标：${provinceName(pid)} · ${typeName(tid)}；已保存继承：${savedSource}；当前表单选择：${selectedSource}${dirty ? '（待保存）' : ''}；${effectText}。`;
@@ -1473,19 +1480,15 @@
     if (!pid || !tid) return msg('inheritanceMsg', '请先选择目标省份和目标业务。', false);
     if (!sp) return msg('inheritanceMsg', '请选择继承来源省份。', false);
     if (sp === pid) return msg('inheritanceMsg', '不能继承自己，请选择其他省份。', false);
+    if (!isProvinceActive(sp)) return msg('inheritanceMsg', '继承来源省份已停用，请先启用该省份或改选其他来源。', false);
+    if (!isTypeActive(tid)) return msg('inheritanceMsg', '该业务已停用，无法设置继承。', false);
     const st = tid;
-    if (!isProvinceActive(sp)) {
-      return msg('inheritanceMsg', '来源省份已停用，请选择启用中的省份。', false);
-    }
-    if (!isTypeActive(st)) {
-      return msg('inheritanceMsg', '来源业务已停用，不能保存继承。', false);
+    const srcEff = resolveEffectiveLibrary(sp, st, true);
+    if (!srcEff || !srcEff.tasks.length) {
+      return msg('inheritanceMsg', `继承来源“${provinceName(sp) || sp} · ${typeName(st) || st}”暂无可用任务或已停用，请先维护来源任务库或改选其他来源。`, false);
     }
     if (inheritanceWouldCycle(pid, tid, sp, st)) {
       return msg('inheritanceMsg', '该设置会形成循环继承（例如 A 继承 B、B 又继承 A），请改选其他来源省份。', false);
-    }
-    const sourceEff = resolveEffectiveLibrary(sp, st, true);
-    if (!sourceEff || !sourceEff.tasks.length) {
-      return msg('inheritanceMsg', '来源省份该业务暂无有效任务库（可能未配置任务或来源已停用），不能保存继承。', false);
     }
     try {
       await api('/rest/v1/task_inheritance?on_conflict=province_id,survey_type_id', {
@@ -1513,20 +1516,29 @@
     const expires = r.confirm_expires_at ? new Date(r.confirm_expires_at).getTime() : null;
     const expired = expires != null && !isNaN(expires) && expires < now;
     if (r.status === 'pending') {
-      const restore = Boolean(r.confirmed_at);
-      if (restore) {
-        if (expired) return { label: '待验证·切换省份/重新订阅（已过期）', cls: 'off', title: '验证链接已过期，原订阅仍保持生效' };
-        if (r.confirm_email_sent_at) return { label: '待验证·切换省份/重新订阅（验证邮件已发）', cls: 'off', title: `验证邮件发送于 ${r.confirm_email_sent_at}` };
-        if (intOrZero(r.confirm_send_count) >= 5) return { label: '待验证·切换省份/重新订阅（多次发送失败）', cls: 'off', title: r.confirm_last_error || '' };
-        return { label: '待验证·切换省份/重新订阅（等待发送）', cls: 'off', title: r.confirm_last_error || '' };
+      const reverify = Boolean(r.confirmed_at);
+      const switching = Boolean(reverify && r.pending_province_id && Number(r.pending_province_id) !== Number(r.province_id));
+      const kindLabel = switching ? '切换省份' : (reverify ? '重新订阅原业务' : '');
+      const kindPrefix = kindLabel ? `待验证（${kindLabel}·` : '待验证（';
+      const title = switching
+        ? '用户提交了更换省份，验证通过前原省份提醒暂停；验证过期会自动恢复原订阅'
+        : (reverify ? '用户重新提交了原业务订阅，验证通过前原提醒暂停；验证过期会自动恢复原订阅' : (r.confirm_last_error || ''));
+      if (expired) {
+        return {
+          label: kindLabel ? `待验证（${kindLabel}·已过期）` : '待验证已过期',
+          cls: 'off',
+          title: kindLabel ? '验证链接已过期，将自动恢复原订阅或需重新提交' : '验证链接已过期，用户需重新提交订阅'
+        };
       }
-      if (expired) return { label: '待验证已过期', cls: 'off', title: '验证链接已过期，用户需重新提交订阅' };
-      if (r.confirm_email_sent_at) return { label: '待验证（验证邮件已发）', cls: 'off', title: `验证邮件发送于 ${r.confirm_email_sent_at}` };
-      if (intOrZero(r.confirm_send_count) >= 5) return { label: '待验证（多次发送失败）', cls: 'off', title: r.confirm_last_error || '' };
-      return { label: '待验证（等待发送）', cls: 'off', title: r.confirm_last_error || '' };
-    }
-    if (r.status === 'active' && r.pending_province_id && Number(r.pending_province_id) !== Number(r.province_id)) {
-      return { label: '已订阅（待验证切换省份）', cls: 'on', title: '用户提交了更换省份，点击验证后才会切换' };
+      if (r.confirm_email_sent_at) {
+        return {
+          label: `${kindPrefix}验证邮件已发）`,
+          cls: 'off',
+          title: kindLabel ? `${title}；验证邮件发送于 ${r.confirm_email_sent_at}` : `验证邮件发送于 ${r.confirm_email_sent_at}`
+        };
+      }
+      if (intOrZero(r.confirm_send_count) >= 5) return { label: `${kindPrefix}多次发送失败）`, cls: 'off', title };
+      return { label: `${kindPrefix}等待发送）`, cls: 'off', title };
     }
     const map = { active: '已订阅', unsubscribed: '已退订', bounced: '发送异常' };
     return { label: map[r.status] || r.status, cls: r.status === 'active' ? 'on' : 'off', title: r.last_error || '' };
@@ -1566,7 +1578,10 @@
           <td>${esc(r.digest_weekday || '')}</td>
           <td>${esc(fmt(r.created_at))}</td>
           <td>${esc(fmt(r.unsubscribed_at))}</td>
-          <td>${r.status === 'pending' && r.confirm_token ? `<button type="button" class="secondary small" onclick="resendVerification(${Number(r.id)})">重发验证</button> ` : ''}<button type="button" class="danger small" onclick="deleteSubscriber(${Number(r.id)})">删除</button></td>
+          <td><div class="actions">
+            ${r.status === 'pending' && r.confirm_token ? `<button type="button" class="secondary small" onclick="resendVerification(${Number(r.id)})">重发验证</button>` : ''}
+            <button type="button" class="danger small" onclick="deleteSubscriber(${Number(r.id)})">删除</button>
+          </div></td>
         </tr>`;
     }).join('') || `<tr><td colspan="11" class="muted">${subscriberRowsCache.length ? '当前筛选条件下没有订阅记录' : '暂无订阅者'}</td></tr>`;
   }
@@ -1585,7 +1600,7 @@
       const active = rows.filter(r => r.status === 'active').length;
       const pending = rows.filter(r => r.status === 'pending').length;
       const pendingExpired = rows.filter(r => r.status === 'pending' && r.confirm_expires_at && new Date(r.confirm_expires_at).getTime() < Date.now()).length;
-      const pendingChange = rows.filter(r => r.status === 'pending' && Boolean(r.confirmed_at)).length;
+      const pendingChange = rows.filter(r => r.status === 'pending' && r.confirmed_at).length;
       const unsubscribed = rows.filter(r => r.status === 'unsubscribed').length;
       const bounced = rows.filter(r => r.status === 'bounced').length;
       $('subCount').textContent = `共 ${rows.length} 条：已生效 ${active} 条，待验证 ${pending} 条（其中切换省份/重新订阅 ${pendingChange} 条、已过期 ${pendingExpired} 条），已退订 ${unsubscribed} 条，发送异常 ${bounced} 条`;
@@ -1593,22 +1608,23 @@
     } catch (e) { $('subCount').textContent = e.message; }
   }
 
+  window.deleteSubscriber = async (id) => {
+    if (!window.confirm('确定删除这条订阅记录吗？该操作不可恢复，相关发送记录也会一并删除。')) return;
+    try {
+      await api(`/rest/v1/subscribers?id=eq.${id}`, { method: 'DELETE' });
+      await loadSubscribers();
+    } catch (e) { $('subCount').textContent = e.message; }
+  }
+
   window.resendVerification = async (id) => {
+    if (!window.confirm('确定重发这条待验证订阅的验证邮件吗？将生成新的验证链接，原链接失效。')) return;
     try {
       const res = await api('/rest/v1/rpc/admin_resend_verification_email', {
         method: 'POST',
         body: JSON.stringify({ p_subscriber_id: Number(id) })
       });
       await loadSubscribers();
-      $('subCount').textContent = `${(res && res.message) || '已加入验证邮件重发队列，将在下次验证任务运行时发送'}（当前共 ${subscriberRowsCache.length} 条）`;
-    } catch (e) { $('subCount').textContent = e.message; }
-  };
-
-  window.deleteSubscriber = async (id) => {
-    if (!window.confirm('确定删除这条订阅记录吗？该操作不可恢复，相关发送记录也会一并删除。')) return;
-    try {
-      await api(`/rest/v1/subscribers?id=eq.${id}`, { method: 'DELETE' });
-      await loadSubscribers();
+      $('subCount').textContent = (res && res.message) ? res.message : '已加入验证邮件重发队列。';
     } catch (e) { $('subCount').textContent = e.message; }
   }
 

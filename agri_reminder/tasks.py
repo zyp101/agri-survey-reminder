@@ -13,6 +13,34 @@ WINDOW_DAYS = 90
 URGENT_DAYS = 7
 
 
+def resolve_effective_pair(
+    province_id: int,
+    survey_type_id: int,
+    active_pairs,
+    inheritance_by_pair: dict[tuple[int, int], tuple[int, int]],
+    active_provinces: set[int] | None = None,
+    active_types: set[int] | None = None,
+) -> tuple[int, int] | None:
+    """沿同业务继承链查找有效任务库来源；每一级来源省份/业务必须启用，防循环。"""
+    current = (int(province_id), int(survey_type_id))
+    seen: set[tuple[int, int]] = set()
+    active_pair_set = set(active_pairs)
+    while current not in seen:
+        seen.add(current)
+        pid, tid = current
+        if active_provinces is not None and pid not in active_provinces:
+            return None
+        if active_types is not None and tid not in active_types:
+            return None
+        if current in active_pair_set:
+            return current
+        nxt = inheritance_by_pair.get(current)
+        if not nxt:
+            return None
+        current = (int(nxt[0]), int(nxt[1]))
+    return None
+
+
 def build_task_views(
     tasks: list[dict],
     schedules_by_task: dict[int, dict],

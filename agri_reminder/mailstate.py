@@ -103,6 +103,12 @@ def peek_fresh_lock(sb) -> dict | None:
     return None
 
 
+def lock_owned_by(sb, owner: str) -> bool:
+    """检查当前未过期的发信锁是否仍属于指定任务。"""
+    holder = peek_fresh_lock(sb)
+    return bool(holder and str(holder.get("owner") or "") == str(owner))
+
+
 def acquire_lock(
     sb,
     owner: str,
@@ -110,27 +116,37 @@ def acquire_lock(
     *,
     preempt_verification: bool = False,
 ) -> tuple[bool, dict | None]:
-    """通过数据库行锁原子获取发信互斥锁，避免两个工作流同时抢占。"""
+    """原子获取发信互斥锁；preempt_verification=True 时提醒任务可抢占验证任务的锁。
+
+    获取逻辑在数据库函数 acquire_mail_lock 中通过行锁完成，避免多个任务同时读到“无锁”后
+    同时写入造成重复发信。调用方应传入带随机后缀的唯一 owner。
+    """
     result = sb.rpc(
         "acquire_mail_lock",
         {
-            "p_owner": owner,
+            "p_owner": str(owner),
             "p_ttl_minutes": max(1, int(ttl_minutes)),
             "p_preempt_verification": bool(preempt_verification),
         },
     )
+    if isinstance(result, list):
+        result = result[0] if result else {}
     if not isinstance(result, dict):
-        raise RuntimeError("acquire_mail_lock 返回格式异常")
-    return bool(result.get("acquired")), result.get("holder")
+        return False, None
+    holder = result.get("holder") if isinstance(result.get("holder"), dict) else None
+    return bool(result.get("acquired")), holder
 
 
 def release_lock(sb, owner: str) -> None:
-    sb.rpc("release_mail_lock", {"p_owner": owner})
+    """仅释放属于当前 owner 的锁，避免过期任务误删新任务的锁。"""
+    sb.rpc("release_mail_lock", {"p_owner": str(owner)})
 
 
 def cleanup_rate_events(sb, days: int = 2) -> int:
-    """清理过期的订阅频率限制事件，返回删除条数。"""
+    """清理过期的订阅频控哈希记录，返回清理条数（失败不影响主流程）。"""
     result = sb.rpc("cleanup_subscribe_rate_events", {"p_days": max(1, int(days))})
+    if isinstance(result, list):
+        result = result[0] if result else 0
     try:
         return int(result or 0)
     except (TypeError, ValueError):

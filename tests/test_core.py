@@ -215,6 +215,24 @@ class InheritanceTests(unittest.TestCase):
         self.assertEqual(_resolve_tasks(8, 1, libs, links), [])
         self.assertEqual(_resolve_tasks(7, 1, libs, links), [])
 
+    def test_inactive_intermediate_source_stops_inheritance(self):
+        from agri_reminder.reminder import _resolve_tasks
+        # 省份 3 -> 省份 5 -> 省份 1；省份 5 停用后，省份 3 不能再借道拿到省份 1 的任务。
+        libs = {(1, 1): [{"id": 1}]}
+        links = {(3, 1): (5, 1), (5, 1): (1, 1)}
+        self.assertEqual(
+            _resolve_tasks(3, 1, libs, links, active_provinces={1, 3}, active_types={1}),
+            [],
+        )
+        self.assertEqual(
+            _resolve_tasks(3, 1, libs, links, active_provinces={1, 3, 5}, active_types={1}),
+            [{"id": 1}],
+        )
+        self.assertEqual(
+            _resolve_tasks(3, 1, libs, links, active_provinces={1, 3, 5}, active_types=set()),
+            [],
+        )
+
 
 class MonitorTests(unittest.TestCase):
     def setUp(self):

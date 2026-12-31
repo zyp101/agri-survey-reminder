@@ -72,11 +72,31 @@ function validatePassword(password: string, label: string): string {
   return "";
 }
 
-// 校验调用者：有效的 Supabase 登录用户，且在 app_admins 中角色为 admin。
+function jwtIssuedAt(token: string): number {
+  try {
+    const part = String(token || "").split(".")[1] || "";
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    const iat = Number(payload?.iat || 0);
+    return Number.isFinite(iat) ? iat : 0;
+  } catch (_e) {
+    return 0;
+  }
+}
+
+// 校验调用者：有效的 Supabase 登录用户，且在 app_admins 中角色为 admin；
+// 同时执行与数据库 is_admin() 一致的规则：15 分钟令牌窗口、密码锁定、改密后旧令牌立即失效。
 async function requireAdmin(req: Request): Promise<{ email: string } | Response> {
   const auth = req.headers.get("Authorization") || "";
   const token = auth.replace(/^Bearer\s+/i, "").trim();
   if (!token) return fail("缺少登录凭证，请重新登录", 401);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const issuedAt = jwtIssuedAt(token);
+  if (!issuedAt || nowSec - issuedAt > 900 || issuedAt > nowSec + 60) {
+    return fail("登录已过期，请重新登录", 401);
+  }
 
   const userResp = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: {
@@ -90,13 +110,23 @@ async function requireAdmin(req: Request): Promise<{ email: string } | Response>
   if (!email) return fail("登录已过期，请重新登录", 401);
 
   const adminResp = await fetch(
-    `${SUPABASE_URL}/rest/v1/app_admins?select=email,role&role=eq.admin&email=eq.${encodeURIComponent(email)}&limit=1`,
+    `${SUPABASE_URL}/rest/v1/app_admins?select=email,role,password_locked,credentials_changed_at&role=eq.admin&email=eq.${encodeURIComponent(email)}&limit=1`,
     { headers: serviceHeaders() },
   );
   if (!adminResp.ok) return fail("无法校验管理员权限", 500);
   const admins = await readJson(adminResp);
   if (!Array.isArray(admins) || admins.length === 0) {
     return fail("仅管理员可维护录入员账号", 403);
+  }
+  const admin = admins[0];
+  if (admin.password_locked) {
+    return fail("账号已锁定，请联系管理员", 403);
+  }
+  if (admin.credentials_changed_at) {
+    const changedSec = new Date(admin.credentials_changed_at).getTime() / 1000;
+    if (!Number.isFinite(changedSec) || issuedAt < Math.ceil(changedSec)) {
+      return fail("登录凭证已失效，请重新登录", 401);
+    }
   }
   return { email };
 }
@@ -140,8 +170,8 @@ async function getProvince(provinceId: number): Promise<any | null> {
 }
 
 function regionCode(province: any): string {
-  const raw = String(province?.region_code ?? "").trim();
-  return /^\d{2}$/.test(raw) ? raw : "";
+  const code = String(province?.region_code || "").trim();
+  return /^\d{2}$/.test(code) ? code : "";
 }
 
 async function handleCreate(body: any): Promise<Response> {

@@ -16,7 +16,7 @@ from . import mailstate
 from .mailer import FatalMailError, RateLimitError, RecipientError, create_mailer
 from .render import render_email
 from .supabase_client import SupabaseClient
-from .tasks import build_task_views, choose_email_kind, sort_candidates, split_views
+from .tasks import build_task_views, choose_email_kind, resolve_effective_pair, sort_candidates, split_views
 from .timeutil import today_shanghai
 
 
@@ -67,20 +67,23 @@ def _resolve_tasks(
     survey_type_id: int,
     tasks_by_pair: dict[tuple[int, int], list[dict]],
     inheritance_by_pair: dict[tuple[int, int], tuple[int, int]],
+    active_provinces: set[int] | None = None,
+    active_types: set[int] | None = None,
 ) -> list[dict]:
-    """解析某省某业务的任务库：优先自有任务，否则沿继承链查找任务库。"""
-    current = (province_id, survey_type_id)
-    seen: set[tuple[int, int]] = set()
-    while current not in seen:
-        seen.add(current)
-        own = tasks_by_pair.get(current)
-        if own:
-            return own
-        nxt = inheritance_by_pair.get(current)
-        if not nxt:
-            return []
-        current = nxt
-    return []
+    """解析某省某业务的任务库：优先自有任务，否则沿同业务继承链查找任务库。
+
+    与数据库 resolve_task_library_source 保持一致：每一级来源省份、业务都必须启用，
+    否则停止继承，不能借道已停用的中间省份继续拿到更上游的任务。
+    """
+    pair = resolve_effective_pair(
+        province_id,
+        survey_type_id,
+        tasks_by_pair.keys(),
+        inheritance_by_pair,
+        active_provinces,
+        active_types,
+    )
+    return tasks_by_pair.get(pair, []) if pair else []
 
 
 def run(
@@ -122,12 +125,11 @@ def run(
             "deferred": 0,
             "daily_cap": max_daily,
             "rate_limited": False,
+            "fatal_error": False,
             "forced": bool(force),
             "skipped_due_to_stop": False,
             "skipped_locked": False,
             "verification_sent_today": 0,
-            "fatal_error": False,
-            "fatal_reason": "",
             "batch_size": batch_size,
             "batch_interval_seconds": batch_interval,
         }
@@ -135,6 +137,7 @@ def run(
         return summary
 
     lock_acquired = False
+    lock_owner = f"reminder-{uuid.uuid4().hex[:12]}"
     verification_sent_today = 0
     if not dry_run:
         if force:
@@ -157,7 +160,6 @@ def run(
                 _ping_healthcheck(summary, verbose=verbose)
                 return summary
 
-        lock_owner = f"reminder-{uuid.uuid4().hex[:12]}"
         locked, holder = mailstate.acquire_lock(
             sb, lock_owner, ttl_minutes=190, preempt_verification=True
         )
@@ -214,7 +216,14 @@ def run(
                 continue
             cache_key = (pid, type_id)
             if cache_key not in views_cache:
-                resolved_tasks = _resolve_tasks(pid, type_id, tasks_by_pair, inheritance_by_pair)
+                resolved_tasks = _resolve_tasks(
+                    pid,
+                    type_id,
+                    tasks_by_pair,
+                    inheritance_by_pair,
+                    set(province_by_id),
+                    set(survey_by_id),
+                )
                 if not resolved_tasks:
                     continue
                 views_cache[cache_key] = build_task_views(
@@ -308,7 +317,8 @@ def run(
                     print(f"❌ 发送前占位写入日志失败，跳过 {email}: {exc}", file=sys.stderr)
                     continue
 
-            current_stop = False
+            current_rate_limited = False
+            current_fatal_error = False
             try:
                 assert mailer is not None
                 message_id = mailer.send(
@@ -340,7 +350,7 @@ def run(
                 rate_limited = True
                 rate_limit_reason = str(exc)[:500]
                 stopped_at = idx + 1
-                current_stop = True
+                current_rate_limited = True
                 print(f"🛑 触发邮件服务限流，立即停止今日剩余发送 {email}: {exc}", file=sys.stderr)
                 try:
                     mailstate.set_daily_stop(sb, today_str, rate_limit_reason, "reminder")
@@ -348,15 +358,15 @@ def run(
                     state_failed_count += 1
                     print(f"⚠️ 写入今日限流停止标记失败：{stop_exc}", file=sys.stderr)
             except FatalMailError as exc:
-                # 发信通道本身不可用（认证失败、连接断开等）：立即停止整轮，不累计订阅者失败次数。
+                # SMTP 认证失败/全局网络故障：对全部收件人都会失败，立即中止整轮，不计入订阅者失败次数。
                 failed_count += 1
                 log_row["status"] = "failed"
                 log_row["error"] = str(exc)[:1000]
                 fatal_error = True
                 fatal_reason = str(exc)[:500]
                 stopped_at = idx + 1
-                current_stop = True
-                print(f"🛑 邮件通道致命错误，立即停止本轮发送 {email}: {exc}", file=sys.stderr)
+                current_fatal_error = True
+                print(f"🛑 邮件服务致命错误，立即停止本轮发送 {email}: {exc}", file=sys.stderr)
             except Exception as exc:  # noqa: BLE001 - 单封失败不能中断整批
                 failed_count += 1
                 log_row["status"] = "failed"
@@ -385,7 +395,7 @@ def run(
                     log_failed_count += 1
                     print(f"❌ 写入发送日志失败 {email}: {exc}", file=sys.stderr)
 
-            if current_stop:
+            if current_rate_limited or current_fatal_error:
                 break
 
             if (
@@ -407,8 +417,7 @@ def run(
                     )
                 time.sleep(batch_interval)
 
-        aborted = rate_limited or fatal_error
-        remaining_after_stop = max(0, len(selected) - stopped_at) if aborted else 0
+        remaining_after_stop = max(0, len(selected) - stopped_at) if (rate_limited or fatal_error) else 0
         deferred_total = len(deferred) + remaining_after_stop
         summary = {
             "date": today_str,
@@ -423,17 +432,18 @@ def run(
             "deferred": deferred_total,
             "daily_cap": max_daily,
             "rate_limited": rate_limited,
+            "fatal_error": fatal_error,
             "forced": bool(force),
             "skipped_due_to_stop": False,
             "skipped_locked": False,
             "verification_sent_today": verification_sent_today,
-            "fatal_error": fatal_error,
-            "fatal_reason": fatal_reason,
             "batch_size": batch_size,
             "batch_interval_seconds": batch_interval,
         }
         if rate_limit_reason:
             summary["stopped_reason"] = rate_limit_reason
+        if fatal_reason:
+            summary["fatal_reason"] = fatal_reason
         if verbose:
             print(json.dumps(summary, ensure_ascii=False))
         if rate_limited:

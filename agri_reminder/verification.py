@@ -22,6 +22,7 @@ from .config import get_env, load_env, require_env
 from .mailer import FatalMailError, RateLimitError, RecipientError, create_mailer
 from .render import render_verification_email
 from .supabase_client import SupabaseClient
+from .tasks import resolve_effective_pair
 from .timeutil import today_shanghai
 
 
@@ -82,6 +83,40 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
     province_by_id = {int(p["id"]): p for p in provinces}
     survey_by_id = {int(t["id"]): t for t in survey_types}
 
+    # 校验每个待验证订阅是否仍有有效任务库（含继承）；避免任务库被清空/来源停用后仍发出验证邮件。
+    active_task_rows = sb.select("tasks", "province_id,survey_type_id", params={"active": "eq.true"})
+    inheritance_rows = sb.select(
+        "task_inheritance",
+        "province_id,survey_type_id,source_province_id,source_survey_type_id",
+    )
+    active_task_pairs = {
+        (int(r["province_id"]), int(r["survey_type_id"]))
+        for r in active_task_rows
+        if r.get("province_id") and r.get("survey_type_id")
+    }
+    inheritance_by_pair = {
+        (int(r["province_id"]), int(r["survey_type_id"])): (
+            int(r["source_province_id"]),
+            int(r["source_survey_type_id"]),
+        )
+        for r in inheritance_rows
+    }
+    active_province_ids = {int(p["id"]) for p in provinces if p.get("active")}
+    active_survey_type_ids = {int(t["id"]) for t in survey_types if t.get("active")}
+
+    def _has_effective_library(province_id: int, survey_type_id: int) -> bool:
+        return (
+            resolve_effective_pair(
+                province_id,
+                survey_type_id,
+                active_task_pairs,
+                inheritance_by_pair,
+                active_province_ids,
+                active_survey_type_ids,
+            )
+            is not None
+        )
+
     rows = sb.select(
         "subscribers",
         "id,email,province_id,pending_province_id,survey_type_id,status,confirmed_at,confirm_token,confirm_expires_at,"
@@ -132,13 +167,13 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
             "invalid": 0,
             "state_failed": 0,
             "rate_limited": False,
+            "fatal_error": False,
             "skipped_due_to_stop": False,
             "skipped_locked": False,
             "skipped_due_to_cap": False,
+            "yielded_lock": False,
             "cleaned_deleted": 0,
             "cleaned_reset": 0,
-            "fatal_error": False,
-            "fatal_reason": "",
             "dry_run": dry_run,
             "finished_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -146,6 +181,7 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
         return summary
 
     lock_acquired = False
+    lock_owner = f"verification-{uuid.uuid4().hex[:12]}"
     verification_sent_today = 0
     if not dry_run:
         stop = mailstate.get_daily_stop(sb, today_str)
@@ -160,7 +196,6 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                 print(json.dumps(summary, ensure_ascii=False))
             return summary
 
-        lock_owner = f"verification-{uuid.uuid4().hex[:12]}"
         locked, holder = mailstate.acquire_lock(sb, lock_owner, ttl_minutes=35)
         if not locked:
             summary = _base_summary(
@@ -211,8 +246,14 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
         rate_limit_reason = ""
         fatal_error = False
         fatal_reason = ""
+        yielded_lock = False
 
         for idx, row in enumerate(selected):
+            # 提醒任务可能抢占发信锁；每封发送前确认锁仍属于本任务，若已被接管则立即让出，避免并发占用同一个 SMTP 账号。
+            if not dry_run and not mailstate.lock_owned_by(sb, lock_owner):
+                yielded_lock = True
+                print("⚠️ 发信锁已被提醒任务接管，验证任务提前让出剩余发送，等待下一轮验证触发。", file=sys.stderr)
+                break
             email = str(row.get("email") or "")
             token = row.get("confirm_token")
             pid = int(row.get("pending_province_id") or row.get("province_id") or 0)
@@ -227,27 +268,27 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                 or not survey_type
                 or not province.get("active")
                 or not survey_type.get("active")
+                or not _has_effective_library(pid, tid)
             ):
                 invalid += 1
-                print(f"❌ 验证邮件数据无效或省份/业务已停用，已取消验证：订阅 {row_id}", file=sys.stderr)
+                print(f"❌ 验证邮件数据无效、省份/业务已停用或暂无任务库，已取消验证：订阅 {row_id}", file=sys.stderr)
                 if not dry_run:
                     try:
                         if row.get("status") == "pending" and not row.get("confirmed_at"):
                             sb.delete("subscribers", {"id": f"eq.{row_id}"})
                         else:
-                            restore_active = row.get("status") == "pending" and bool(row.get("confirmed_at"))
-                            patch = {
+                            patch_invalid = {
                                 "confirm_token": None,
                                 "confirm_expires_at": None,
                                 "confirm_email_sent_at": None,
                                 "pending_province_id": None,
                                 "confirm_send_count": 0,
                                 "confirm_last_attempt_at": None,
-                                "confirm_last_error": "省份或业务已停用，验证已取消",
+                                "confirm_last_error": "省份/业务已停用或暂无可用任务库，验证已取消",
                             }
-                            if restore_active:
-                                patch["status"] = "active"
-                            sb.patch("subscribers", {"id": f"eq.{row_id}"}, patch)
+                            if row.get("status") == "pending" and row.get("confirmed_at"):
+                                patch_invalid["status"] = "active"
+                            sb.patch("subscribers", {"id": f"eq.{row_id}"}, patch_invalid)
                     except Exception as exc:  # noqa: BLE001
                         state_failed += 1
                         print(f"⚠️ 清理无效验证记录失败 {email}: {exc}", file=sys.stderr)
@@ -268,7 +309,8 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                 continue
 
             attempts = int(row.get("confirm_send_count") or 0)
-            current_stop = False
+            current_rate_limited = False
+            current_fatal_error = False
             try:
                 assert mailer is not None
                 message_id = mailer.send(
@@ -313,14 +355,14 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                 except Exception as stop_exc:  # noqa: BLE001
                     state_failed += 1
                     print(f"⚠️ 写入今日限流停止标记失败：{stop_exc}", file=sys.stderr)
-                current_stop = True
+                current_rate_limited = True
             except FatalMailError as exc:
-                # 发信通道故障：停止整轮，不更新当前订阅者的重试状态。
+                # 认证失败/全局故障：立即停止整轮，不累计订阅者重试次数或错误。
                 failed += 1
                 fatal_error = True
                 fatal_reason = str(exc)[:500]
-                current_stop = True
-                print(f"🛑 验证邮件通道致命错误，立即停止本轮发送：{exc}", file=sys.stderr)
+                current_fatal_error = True
+                print(f"🛑 验证邮件服务致命错误，立即停止本轮：{exc}", file=sys.stderr)
             except Exception as exc:  # noqa: BLE001 - 单封失败不中断整批
                 failed += 1
                 print(f"❌ 验证邮件发送失败 {email}: {exc}", file=sys.stderr)
@@ -341,7 +383,7 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                     state_failed += 1
                     print(f"⚠️ 更新验证邮件失败记录失败 {email}: {patch_exc}", file=sys.stderr)
 
-            if current_stop:
+            if current_rate_limited or current_fatal_error:
                 break
             if (
                 batch_interval > 0
@@ -382,7 +424,7 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                             print(f"⚠️ 清理过期待验证订阅失败 id={row_id}: {exc}", file=sys.stderr)
                     else:
                         try:
-                            patch = {
+                            patch_expired = {
                                 "confirm_token": None,
                                 "confirm_expires_at": None,
                                 "confirm_email_sent_at": None,
@@ -391,9 +433,14 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
                                 "confirm_last_attempt_at": None,
                                 "confirm_last_error": None,
                             }
+                            # 曾经 active 的订阅（重新订阅/切换省份未验证即过期）恢复原省份订阅，避免永久停在 pending。
                             if row.get("status") == "pending" and row.get("confirmed_at"):
-                                patch["status"] = "active"
-                            sb.patch("subscribers", {"id": f"eq.{row_id}"}, patch)
+                                patch_expired["status"] = "active"
+                            sb.patch(
+                                "subscribers",
+                                {"id": f"eq.{row_id}"},
+                                patch_expired,
+                            )
                             cleaned_reset += 1
                         except Exception as exc:  # noqa: BLE001
                             print(f"⚠️ 清理过期待切换省份失败 id={row_id}: {exc}", file=sys.stderr)
@@ -409,8 +456,8 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
             state_failed=state_failed,
             rate_limited=rate_limited,
             fatal_error=fatal_error,
-            fatal_reason=fatal_reason,
             skipped_due_to_cap=skipped_due_to_cap,
+            yielded_lock=yielded_lock,
             due_after_run=max(0, len(due_rows) - sent),
             cleaned_deleted=cleaned_deleted,
             cleaned_reset=cleaned_reset,
@@ -421,6 +468,8 @@ def run(*, dry_run: bool = False, limit: int | None = None, verbose: bool = True
         )
         if rate_limit_reason:
             summary["stopped_reason"] = rate_limit_reason
+        if fatal_reason:
+            summary["fatal_reason"] = fatal_reason
         if not dry_run:
             _write_heartbeat(sb, summary, verbose=verbose)
         if verbose:
@@ -453,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"❌ 验证邮件任务失败：{exc}", file=sys.stderr)
         return 2
-    if summary.get("failed") or summary.get("rate_limited") or summary.get("fatal_error"):
+    if summary.get("failed") or summary.get("rate_limited"):
         return 1
     return 0
 
