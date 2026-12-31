@@ -4,12 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "忽略今日已发送记录，强制重新发送一遍"
+        description: "忽略今日已发送记录与限流停止标记，强制重新发送一遍"
         required: false
         default: false
         type: boolean
   schedule:
-    # 兜底与补发：北京时间 07:30、09:00（GitHub Actions 使用 UTC）
+    # 兜底：北京时间 07:30、09:00（GitHub Actions 使用 UTC）。
+    # 注意：本仓库 GitHub schedule 实际经常延迟或长时间不触发，主触发源是 cron-job.org 的 workflow_dispatch；
+    # 若需要真正的 07:30/09:00 补发，请在 cron-job.org 增加对应触发任务。
     - cron: "30 23 * * *"
     - cron: "0 1 * * *"
 

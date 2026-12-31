@@ -3,7 +3,8 @@ name: Send Subscription Verification Emails
 on:
   workflow_dispatch:
   schedule:
-    # 每 5 分钟检查一次待验证订阅；GitHub Actions 计划任务可能有几分钟延迟
+    # 兜底：每 5 分钟检查一次待验证订阅。GitHub Actions 计划任务在实际运行中可能长时间不触发，
+    # 主触发源请使用 cron-job.org 每 5 分钟调用本工作流的 workflow_dispatch。
     - cron: "*/5 * * * *"
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   verify-mail:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,5 +42,9 @@ jobs:
           SMTP_SENDER_NAME: 统计调查任务提醒
           SMTP_BATCH_SIZE: "15"
           SMTP_BATCH_INTERVAL_SECONDS: "180"
+          MAX_DAILY_EMAILS: "200"
+          MAX_VERIFICATION_EMAILS_PER_DAY: "50"
+          VERIFY_MAX_ATTEMPTS: "5"
+          VERIFY_RETRY_COOLDOWN_MINUTES: "15"
           PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
         run: python -m agri_reminder.verification

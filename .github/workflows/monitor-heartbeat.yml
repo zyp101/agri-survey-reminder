@@ -43,4 +43,7 @@ jobs:
           SMTP_SENDER_NAME: 统计调查任务提醒
           PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
           MONITOR_STALE_HOURS: "22"
+          MONITOR_VERIFICATION_STALE_MINUTES: "30"
+          MONITOR_VERIFICATION_BACKLOG_MINUTES: "15"
+          VERIFY_MAX_ATTEMPTS: "5"
         run: python -m agri_reminder.monitor
