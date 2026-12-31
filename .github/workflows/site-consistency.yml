@@ -1,0 +1,26 @@
+name: Site consistency check
+
+on:
+  push:
+    paths:
+      - "web/**"
+      - "docs/**"
+      - "tests/test_site_sync.py"
+      - ".github/workflows/site-consistency.yml"
+  pull_request:
+    paths:
+      - "web/**"
+      - "docs/**"
+      - "tests/test_site_sync.py"
+  workflow_dispatch:
+
+jobs:
+  check-docs-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check web and docs pages are in sync
+        run: python tests/test_site_sync.py
