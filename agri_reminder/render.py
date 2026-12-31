@@ -184,8 +184,8 @@ def render_verification_email(
         '<div style="font-size:20px;font-weight:700">验证订阅统计调查任务提醒</div></div>'
         '<div style="background:#ffffff;border-radius:10px;padding:18px 20px">'
         f'<p style="margin:0 0 12px;font-size:14px">您正在订阅 <strong>{escape(label)}</strong>。</p>'
-        f'<p style="margin:0 0 18px;font-size:14px">请点击下方按钮验证邮箱；验证成功后才会开始接收紧急任务每日提醒和非紧急任务周报。链接 {expires_hours} 小时内有效。</p>'
-        f'<p style="margin:0 0 18px"><a href="{escape(confirm_url)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:600">验证并完成订阅</a></p>'
+        f'<p style="margin:0 0 18px;font-size:14px">请点击下方链接打开验证页面，并在页面中点击“确认验证订阅”按钮；验证成功后才会开始接收紧急任务每日提醒和非紧急任务周报。链接 {expires_hours} 小时内有效。</p>'
+        f'<p style="margin:0 0 18px"><a href="{escape(confirm_url)}" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:600">打开验证页面</a></p>'
         '<p style="margin:0;font-size:12px;color:#6b7280;line-height:1.8">如果这不是您本人的操作，请忽略本邮件，该邮箱不会收到任务提醒。</p>'
         "</div></div>"
     )
@@ -193,7 +193,7 @@ def render_verification_email(
         [
             f"请验证订阅：{label}",
             "",
-            f"请在 {expires_hours} 小时内打开以下链接完成验证：",
+            f"请在 {expires_hours} 小时内打开以下链接，并在页面中点击“确认验证订阅”按钮完成验证：",
             confirm_url,
             "",
             "验证成功后才会开始接收任务提醒；如果不是您本人的操作，请忽略本邮件。",

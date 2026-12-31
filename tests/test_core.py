@@ -165,6 +165,33 @@ class TaskLogicTests(unittest.TestCase):
         self.assertIn("A&amp;B&lt;1&gt;", html)
         self.assertNotIn("&amp;amp;", html)
 
+    def test_monitor_verification_heartbeat_and_backlog(self):
+        from datetime import datetime, timezone
+        from agri_reminder.monitor import (
+            evaluate_verification_details,
+            evaluate_verification_backlog,
+        )
+
+        now = datetime(2026, 12, 31, 1, 30, tzinfo=timezone.utc)
+        self.assertEqual(
+            [c for c, _ in evaluate_verification_details(None, now)],
+            ["verification_heartbeat_missing"],
+        )
+        fresh = {"value": {"finished_at": "2026-12-31T01:25:00+00:00", "failed": 0, "state_failed": 0, "invalid": 0, "rate_limited": False}}
+        self.assertEqual(evaluate_verification_details(fresh, now, 30), [])
+        stale = {"value": {"finished_at": "2026-12-31T00:30:00+00:00", "failed": 1, "rate_limited": True}}
+        codes = [c for c, _ in evaluate_verification_details(stale, now, 30)]
+        self.assertIn("verification_heartbeat_stale", codes)
+        self.assertIn("verification_send_failed", codes)
+        self.assertIn("verification_rate_limited", codes)
+        backlog = [{"last_subscribe_at": "2026-12-31T01:00:00+00:00"}]
+        self.assertEqual(
+            [c for c, _ in evaluate_verification_backlog(backlog, now, 15)],
+            ["verification_backlog"],
+        )
+        recent = [{"last_subscribe_at": "2026-12-31T01:25:00+00:00"}]
+        self.assertEqual(evaluate_verification_backlog(recent, now, 15), [])
+
     def test_recipient_failure_detection(self):
         from agri_reminder.reminder import _is_recipient_failure
         self.assertTrue(_is_recipient_failure(RuntimeError("Brevo 返回 400: Invalid email address")))

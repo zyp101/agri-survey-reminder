@@ -4,8 +4,8 @@
 
 - **GitHub Pages**：任务展示页、管理员后台、退订页；
 - **Supabase**：PostgreSQL 数据库、管理员登录与 RLS 权限；
-- **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的提醒工作流，由 cron-job.org 每天北京时间 07:00 触发，并增加 GitHub schedule 每日 07:30、09:00 兜底与补发；另有一个每 5 分钟运行的验证邮件工作流处理新订阅邮箱验证；
-- **QQ 邮箱 SMTP**：通过 QQ 邮箱授权码直发，默认每批 15 封、批次间隔 180 秒，每日上限 200 封；遇到 `550 Sender frequency limited`、`550 IP frequency limited` 等限流错误立即停止当天剩余发送，不连续重试；`BREVO_*` 保留作为可选备用通道（设置 `EMAIL_PROVIDER=brevo` 时启用）。
+- **GitHub Actions**：独立公开代码仓库 `zyp101/agri-survey-reminder` 中的提醒工作流，由 cron-job.org 每天北京时间 07:00 触发；GitHub schedule（每日 07:30、09:00）仅作兜底，实测该仓库 GitHub 定时任务经常延迟或不触发，因此补发也建议由 cron-job.org 触发；验证邮件工作流由 cron-job.org 每 5 分钟触发 `workflow_dispatch`，GitHub schedule 仅作兜底；
+- **QQ 邮箱 SMTP**：通过 QQ 邮箱授权码直发，默认每批 15 封、批次间隔 180 秒，每日总上限 200 封（提醒与验证邮件共用，验证邮件每日另设子上限 50 封）；遇到 `550 Sender frequency limited`、`550 IP frequency limited` 等限流错误立即写入当天停止标记并停止当天所有自动发送（含验证邮件），不连续重试；`BREVO_*` 保留作为可选备用通道（设置 `EMAIL_PROVIDER=brevo` 时启用）。
 
 发送规则：
 
@@ -16,13 +16,13 @@
 - 不维护分省时间覆盖，展示和提醒统一使用任务库中的默认时间；
 - 7 天内到期的任务：**每日提醒**；
 - 8–90 天内到期的任务：**每周汇总一次**（按邮箱哈希分配到周一至周日，分摊发送量）；
-- 每日发送量硬上限默认 **200 封**（`MAX_DAILY_EMAILS` 可调，最高 300），超过后顺延；同一紧急程度和截止天数下，优先发送给最久未收到邮件的订阅者，避免固定偏向低 ID；
-- 默认每 **15 封为一批**，批次之间休息 **180 秒**（可通过 `SMTP_BATCH_SIZE`、`SMTP_BATCH_INTERVAL_SECONDS` 调整）；遇到 QQ 邮箱返回的频率限制错误时立即停止当天剩余发送、不连续重试，已发送记录保留，其余顺延到下一次定时任务；
-- 新订阅提交后先进入 `pending`，系统发送验证邮件，用户点击验证链接（`verify.html?token=...`）后才变为 `active` 并开始接收提醒；同一邮箱可按业务分别订阅；
+- 每日发送量硬上限默认 **200 封**（`MAX_DAILY_EMAILS` 可调，最高 300），提醒与验证邮件共用该额度，超过后顺延；同一紧急程度和截止天数下，优先发送给最久未收到邮件的订阅者，避免固定偏向低 ID；
+- 默认每 **15 封为一批**，批次之间休息 **180 秒**（可通过 `SMTP_BATCH_SIZE`、`SMTP_BATCH_INTERVAL_SECONDS` 调整）；遇到 QQ 邮箱返回的频率限制错误时立即停止当天剩余发送、不连续重试，已发送记录保留，其余顺延到次日；提醒与验证任务通过 `app_meta.mail_lock` 互斥发信，提醒可抢占验证锁；发送前先写入 `send_log` 状态 `sending` 占位，避免发送过程中崩溃造成重复发送；手动勾选 `force` 重发可清除当天限流停止标记，且失败时不会把当天已 `sent` 的记录降级为失败；
+- 新订阅提交后先进入 `pending`，系统发送验证邮件；用户打开验证链接（`verify.html?token=...`）后需在页面点击“确认验证订阅”按钮才变为 `active` 并开始接收提醒（防邮件安全网关自动预取链接误确认）；验证邮件最多尝试 5 次、两次至少间隔 15 分钟、每日最多 50 封，超过上限或过期未确认的待验证记录会自动清理；同一邮箱可按业务分别订阅；
 - 每封提醒邮件底部都带“取消订阅”链接，同时附带 `List-Unsubscribe` 邮件头；打开页面并点击“确认取消订阅”后仅退订该业务，页面提示“已取消该业务订阅，其他业务订阅仍保留”；
 - 只向 `status=active` 且已提交订阅的有效订阅者发信；明确无效的收件邮箱（如 550 Invalid User / User not found / Mailbox not found）第一次即标记为 `bounced` 停止重试，其他可恢复的收件人错误连续失败 5 次后标记为 `bounced`；
 - 发送失败/达到上限延后/触发限流时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
-- 项目自带心跳监控：每天 09:30、12:30 检查提醒是否正常完成，异常时自动通过 QQ 邮箱通知管理员；
+- 项目自带心跳监控：每天 09:30、12:30 检查提醒与验证邮件是否正常完成（验证心跳超过 30 分钟未更新、待验证积压超过 15 分钟视为异常），异常时自动通过 QQ 邮箱通知管理员；若当天已有发信限流停止标记，监控不再尝试发信告警，避免继续触发限流；
 - 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），每个省份一个账号，初始密码由管理员创建账号时设置，管理员也可在后台重置录入员密码；录入员只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；管理员可在后台“账号管理”中按省份创建录入员账号（`admin_create_clerk` RPC），无需手工操作 `auth.users`。
 
 ## 目录结构
@@ -36,9 +36,10 @@ agri_reminder/
   mailer.py           # QQ 邮箱 SMTP 发信客户端（含限流/无效邮箱错误分类）
   brevo.py            # Brevo API（可选备用通道，429 映射为 RateLimitError 限流即停）
   supabase_client.py  # Supabase REST API
-  reminder.py         # 每日提醒主任务（默认 200 封配额、分批间隔、限流即停）
-  verification.py     # 待验证新订阅的邮箱验证邮件任务
-  monitor.py          # 提醒心跳监控（异常时通过 QQ 邮箱通知管理员）
+  mailstate.py        # app_meta 中的共享状态：限流停止标记、发信互斥锁、验证邮件日计数
+  reminder.py         # 每日提醒主任务（默认 200 封配额、分批间隔、限流即停、发送前占位）
+  verification.py     # 待验证新订阅的验证邮件任务（重试上限/冷却、每日验证上限、过期清理）
+  monitor.py          # 提醒与验证邮件心跳监控（异常时通过 QQ 邮箱通知管理员）
   build_site.py       # 生成 docs 静态文件
   publish_pages.py    # 通过 GitHub API 发布到 zyp101.github.io
 supabase/
@@ -52,7 +53,7 @@ web/
 docs/                 # 构建产物（首页/后台/退订/验证 + config.js + data.json + data.js）
 data/seed_anhui.json  # 无 Supabase 配置时的本地预览兜底
 tests/test_core.py    # 日期、提醒分类、渲染测试
-tests/test_mailer_and_pacing.py # QQ SMTP 错误分类、分批间隔、限流即停、无效邮箱清理测试
+tests/test_mailer_and_pacing.py # QQ SMTP 错误分类、分批间隔、限流即停、发送占位、mailstate 锁/停止标记/计数测试
 ```
 
 ## 一、Supabase 初始化（只做一次）
@@ -89,7 +90,7 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - 订阅者邮箱只有管理员（admin）可读；录入员（clerk）不可读订阅者和发送日志；
 - 录入员可以查看全部任务，但只能新增/修改/删除本省任务和本省任务继承关系；不能新增/修改业务与省份；
 - 管理后台登录后必须在 `app_admins` 中且角色有效；
-- 新订阅提交后状态为 `pending`，不暴露邮箱是否已订阅；系统发送验证邮件，用户点击验证链接后由 `confirm_task_reminder` 置为 `active`，未验证邮箱不会收到提醒；
+- 新订阅提交后状态为 `pending`，不暴露邮箱是否已订阅；系统发送验证邮件，用户打开验证页面并点击“确认验证订阅”后由 `confirm_task_reminder` 置为 `active`，未验证邮箱不会收到提醒；
 - 订阅 RPC 内置限流：同一邮箱每小时最多 3 次、同一 IP 每小时最多 20 次；
 - 每封提醒邮件底部附带随机 UUID 取消订阅链接；打开退订页后需点击“确认取消订阅”，仅取消该业务订阅，其他业务订阅保留。
 
@@ -100,7 +101,7 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
    - `QQ_SMTP_USER`：完整 QQ 邮箱地址，例如 `1207057459@qq.com`；
    - `QQ_SMTP_PASS`：QQ 邮箱 SMTP 授权码（不是 QQ 登录密码）；
 3. 工作流默认使用 `smtp.qq.com:465`（SSL），每 15 封为一批、批次间隔 180 秒，每日上限 200 封；这些参数可在工作流 env 或本地 `.env` 中调整；
-4. 遇到 `550 Sender frequency limited`、`550 IP frequency limited` 等限流/群发拒绝错误时，程序会立即停止当天剩余发送，不连续重试；下一次定时任务再自动补发未发送的订阅者；
+4. 遇到 `550 Sender frequency limited`、`550 IP frequency limited` 等限流/群发拒绝错误时，程序会立即写入当天停止标记并停止当天全部自动发送（提醒和验证邮件都不再尝试），不连续重试，其余顺延到次日；如确需当天强制重发，可在 GitHub Actions 手动运行 `Daily Survey Reminder` 并勾选 `force`（会清除当天停止标记）；
 5. 如需临时切换回 Brevo，设置 `EMAIL_PROVIDER=brevo` 并配置原有 `BREVO_*` Secrets 即可；默认不启用 Brevo。
 
 > 不建议在 GitHub Actions 中长期使用 Gmail 个人邮箱作为发件人：免费个人邮箱存在动态频率限制和账号风控，且从云端出口 IP 发信更容易被限流。QQ 邮箱当前按小批量 + 间隔策略运行，但单个 QQ 个人邮箱的日发送量和频率仍受腾讯规则约束；如后续订阅规模明显增长，建议改用自有域名 + 事务邮件服务。
@@ -128,7 +129,9 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - `SMTP_BATCH_SIZE`（默认 `15`，范围 1–100）、`SMTP_BATCH_INTERVAL_SECONDS`（默认 `180`，范围 0–3600）
 - `MAX_DAILY_EMAILS`（默认 `200`，上限 `300`）
 - `REMINDER_DEADLINE_MODE`：保留兼容（`city_first` / `province_first`）；展示和提醒统一同时计算市县、省级两个截止节点，取最近的下一次到期日，市县已过而省级未到时继续按省级节点提醒
-- `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等外部心跳监控的 ping URL（不配置不影响项目内自动监控）
+- `MAX_VERIFICATION_EMAILS_PER_DAY`（默认 `50`）；`VERIFY_MAX_ATTEMPTS`（默认 `5`）；`VERIFY_RETRY_COOLDOWN_MINUTES`（默认 `15`）
+- `MONITOR_VERIFICATION_STALE_MINUTES`（默认 `30`）；`MONITOR_VERIFICATION_BACKLOG_MINUTES`（默认 `15`）
+- `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等外部心跳监控的 ping URL（当前未配置账号，不影响项目内自动监控）
 - `PAGES_REPO`（默认 `zyp101/zyp101.github.io`）、`PAGES_BRANCH`（默认 `main`）
 - 可选 Brevo 备用通道：`BREVO_API_KEY`、`BREVO_SENDER_EMAIL`、`BREVO_SENDER_NAME`、`BREVO_REPLY_TO`（仅在 `EMAIL_PROVIDER=brevo` 时使用）
 
@@ -161,8 +164,8 @@ py -3 -m agri_reminder.monitor --dry-run
 
 仓库内 `.github/workflows/daily-reminder.yml`（提醒主任务）、`.github/workflows/verify-mailer.yml`（订阅验证邮件）和 `.github/workflows/monitor-heartbeat.yml`（心跳监控）：
 
-- 提醒主任务保留 `workflow_dispatch`（手动/外部触发），并增加 GitHub schedule 每日 **07:30、09:00（北京时间）** 作为兜底与补发；cron-job.org 仍在 07:00 触发一次；
-- 验证邮件工作流每 5 分钟运行一次（GitHub schedule，可能有几分钟延迟），处理 `confirm_email_sent_at is null` 且未过期的待验证订阅；如需更快可再用 cron-job.org 每 5 分钟触发 `verify-mailer.yml/dispatches`；
+- 提醒主任务保留 `workflow_dispatch`（手动/外部触发），GitHub schedule 每日 **07:30、09:00（北京时间）** 仅作兜底；cron-job.org 在 07:00 触发一次；因实测本仓库 GitHub schedule 经常延迟或长时间不触发，若需要真正的 07:30/09:00 补发，请在 cron-job.org 增设对应触发任务；
+- 验证邮件工作流由 cron-job.org 每 5 分钟触发 `verify-mailer.yml/dispatches`，处理待验证订阅（已验证重试次数未达上限、不在冷却期、未过期的记录）；GitHub schedule 每 5 分钟仅作兜底且不可靠；工作流超时 30 分钟，足以容纳验证邮件每批 15 封、间隔 180 秒的节奏；
 - 监控工作流额外保留 GitHub schedule 作为兜底（北京时间 09:35、12:35），与 cron-job.org 的 09:30、12:30 触发互补，重复检查是幂等的；
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
@@ -170,15 +173,18 @@ py -3 -m agri_reminder.monitor --dry-run
 - 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`（并有 09:35、12:35 的 GitHub schedule 兜底），读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败、触发限流或达到每日上限产生延后，会自动通过 QQ 邮箱向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
 - 提醒工作流超时设为 180 分钟，以容纳默认“每批 15 封、批次间隔 180 秒”的发送节奏；如果调大间隔或批量，请同步确认超时时间足够。
 
-在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建三个每日任务（时区均选 Asia/Shanghai）：
+在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建以下任务（时区均选 Asia/Shanghai）：
 
 - 提醒主任务：每天 07:00，调用
   `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/daily-reminder.yml/dispatches`
+- 验证邮件检查：每 5 分钟，调用
+  `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/verify-mailer.yml/dispatches`
 - 心跳监控（首次检查）：每天 09:30，调用
   `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/monitor-heartbeat.yml/dispatches`
 - 心跳监控（补充检查）：每天 12:30，调用同一个 `monitor-heartbeat.yml/dispatches`
+- 可选补发：每天 07:30、09:00 调用同一个 `daily-reminder.yml/dispatches`（任务内部会跳过已发送用户，重复触发幂等）
 
-三个任务统一配置：
+所有任务统一配置：
 
 - Method：`POST`
 - Headers：`Authorization: Bearer <Fine-grained PAT>`、`Accept: application/vnd.github+json`
@@ -210,7 +216,7 @@ Token 权限要求：
 - **省份管理**：管理员维护全部省份及新疆生产建设兵团，启用/停用/删除；停用业务或省份前会提示受影响的有效订阅者数量；列表“序号”显示行政区划代码前两位（如安徽省 34、新疆生产建设兵团 66），点击“序号”表头可切换升序/降序；
 - **任务库**：先选择省份和业务；有启用中的自有任务时显示并可编辑；无自有任务但配置了继承时，直接显示继承来的任务，可直接在本省编辑、启用/停用或删除（首次操作会复制为本省独立任务库并解除继承关系，不影响来源省）；本省自有任务全部停用但有有效继承时，列表会同时显示“本省停用任务（可操作）”与“当前继承生效任务（只读）”；新建任务自动生成排序号；
 - **任务继承**：目标省份 + 目标业务只能继承另一个省份的同一业务（来源业务固定同目标业务），不能继承自己，也不能形成循环继承；下方列表显示已有继承关系，可按目标省份、目标业务及“被继承省份 / 业务”搜索筛选、编辑或删除；来源省外键为删除限制（RESTRICT），被其他省份继承的省份不能直接删除；
-- **订阅者**：管理员查看全部订阅状态（含业务列、失败次数、最近发送时间），支持删除订阅记录；`pending` 表示待邮箱验证，`active` 表示订阅生效，`bounced` 表示连续失败已暂停；
+- **订阅者**：管理员查看全部订阅状态（含业务列、失败次数、最近发送时间、验证邮件是否已发/发送失败次数/过期等），可按状态筛选，支持删除订阅记录；`pending` 表示待邮箱验证，`active` 表示订阅生效，`bounced` 表示连续失败已暂停；
 - **发送记录**：管理员查看最近发送日志（含业务列）；
 - **账号管理**：管理员按省份创建录入员并设置初始密码，可重置录入员密码或删除录入员账号；账号列表显示“已锁定（需重置密码）”状态，重置密码后自动解锁；
 - **修改密码**：登录后点击顶部“修改密码”（录入员忘记密码可由管理员在“账号管理”中重置）。
@@ -218,7 +224,7 @@ Token 权限要求：
 订阅流程：
 
 - 用户在首页先选择业务和省份，再提交邮箱；业务和省份下拉框保持联动；没有有效任务库的省/业务组合会置灰订阅按钮并提示“该业务暂未配置任务”；
-- 提交后状态为 `pending`，需前往邮箱点击验证链接，验证成功后才变为 `active` 并开始接收提醒；
+- 提交后状态为 `pending`，需前往邮箱验证：打开验证链接后在页面点击“确认验证订阅”按钮，成功后才变为 `active` 并开始接收提醒；
 - 同一邮箱可按业务分别订阅；再次提交可更换省份（更换省份也需重新验证，验证前保留原订阅状态）；
 - 每封提醒邮件底部都带“取消订阅”链接，打开页面并点击“确认取消订阅”后仅退订该业务，页面提示“已取消该业务订阅，其他业务订阅仍保留”；
 - 管理后台看到的 `pending` 表示待验证，`active` 表示订阅生效，`unsubscribed` 表示已取消订阅，`bounced` 表示连续失败已暂停发送。

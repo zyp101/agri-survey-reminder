@@ -108,12 +108,22 @@ class _FakeSupabase:
     def __init__(self, *args, **kwargs):
         self.patches = []
         self.upserts = []
+        self.deletes = []
+
+    def select(self, table, columns, params=None, paginate=True):
+        return []
 
     def patch(self, table, params, payload):
         self.patches.append((table, params, payload))
 
     def upsert(self, table, rows, on_conflict):
         self.upserts.append((table, rows, on_conflict))
+
+    def delete(self, table, params):
+        self.deletes.append((table, params))
+
+    def send_log_upserts(self):
+        return [row[1][0] for row in self.upserts if row[0] == "send_log"]
 
 
 class ReminderPacingTests(unittest.TestCase):
@@ -207,8 +217,13 @@ class ReminderPacingTests(unittest.TestCase):
         self.assertIn("IP frequency limited", summary["stopped_reason"])
         self.assertEqual(summary["deferred"], 2)
         self.assertEqual(sleeps, [])
-        self.assertEqual(len(sb.upserts), 1)
-        self.assertEqual(sb.upserts[0][1][0]["status"], "failed")
+        # 发送前占位写入 sending，失败后更新为 failed
+        logged = sb.send_log_upserts()
+        self.assertEqual([row["status"] for row in logged], ["sending", "failed"])
+        # 写入当天限流停止标记
+        stop_rows = [row[1][0] for row in sb.upserts if row[0] == "app_meta" and row[1][0].get("key") == "mail_daily_stop"]
+        self.assertEqual(len(stop_rows), 1)
+        self.assertEqual(stop_rows[0]["value"]["source"], "reminder")
         # 限流不应把订阅者标记为失效，也不应累计失败次数
         self.assertEqual(sb.patches, [])
         self.assertEqual(heartbeats[0]["rate_limited"], True)
@@ -236,8 +251,8 @@ class ReminderPacingTests(unittest.TestCase):
         self.assertEqual(sleeps, [5])
         # 两批之间关闭一次，最后结束再关闭一次
         self.assertEqual(mailer.closed, 2)
-        logged = [row[1][0]["status"] for row in sb.upserts]
-        self.assertEqual(logged, ["sent", "sent", "sent"])
+        logged = [row["status"] for row in sb.send_log_upserts()]
+        self.assertEqual(logged, ["sending", "sent", "sending", "sent", "sending", "sent"])
 
     def test_permanent_bounce_still_continues_batch(self):
         class FakeMailer:
@@ -305,6 +320,54 @@ class BrevoAndVerificationTests(unittest.TestCase):
         self.assertIn("verify.html?token=abc", html)
         self.assertIn("verify.html?token=abc", text)
         self.assertIn("24", html)
+        self.assertIn("确认验证订阅", html)
+        self.assertIn("确认验证订阅", text)
+
+    def test_mailstate_daily_stop_lock_and_counter(self):
+        from agri_reminder import mailstate
+
+        class MemorySupabase:
+            def __init__(self):
+                self.tables = {}
+
+            def select(self, table, columns, params=None, paginate=True):
+                key = (params or {}).get("key", "")
+                key = key.replace("eq.", "") if key.startswith("eq.") else key
+                row = self.tables.get((table, key))
+                return [dict(row)] if row else []
+
+            def upsert(self, table, rows, on_conflict):
+                row = rows[0]
+                key = row.get("key") or row.get("id")
+                self.tables[(table, key)] = dict(row)
+
+            def delete(self, table, params):
+                key = (params or {}).get("key", "").replace("eq.", "")
+                self.tables.pop((table, key), None)
+
+        sb = MemorySupabase()
+        self.assertIsNone(mailstate.get_daily_stop(sb, "2026-12-31"))
+        mailstate.set_daily_stop(sb, "2026-12-31", "550 IP frequency limited", "reminder")
+        self.assertIsNotNone(mailstate.get_daily_stop(sb, "2026-12-31"))
+        self.assertIsNone(mailstate.get_daily_stop(sb, "2027-01-01"))
+        mailstate.clear_daily_stop(sb)
+        self.assertIsNone(mailstate.get_daily_stop(sb, "2026-12-31"))
+
+        self.assertEqual(mailstate.get_verification_sent_today(sb, "2026-12-31"), 0)
+        mailstate.set_verification_sent_today(sb, "2026-12-31", 2)
+        self.assertEqual(mailstate.get_verification_sent_today(sb, "2026-12-31"), 2)
+        self.assertEqual(mailstate.get_verification_sent_today(sb, "2027-01-01"), 0)
+
+        ok, _ = mailstate.acquire_lock(sb, "verification", ttl_minutes=15)
+        self.assertTrue(ok)
+        ok2, holder = mailstate.acquire_lock(sb, "verification", ttl_minutes=15)
+        self.assertFalse(ok2)
+        self.assertEqual(holder["owner"], "verification")
+        # 提醒任务可抢占验证任务的锁
+        ok3, _ = mailstate.acquire_lock(sb, "reminder", ttl_minutes=120, preempt_verification=True)
+        self.assertTrue(ok3)
+        mailstate.release_lock(sb, "reminder")
+        self.assertIsNone(mailstate.peek_fresh_lock(sb))
 
 
 if __name__ == "__main__":

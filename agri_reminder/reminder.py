@@ -11,6 +11,7 @@ from urllib.parse import quote
 import requests
 
 from .config import get_env, load_env, require_env
+from . import mailstate
 from .mailer import RateLimitError, RecipientError, create_mailer
 from .render import render_email
 from .supabase_client import SupabaseClient
@@ -95,6 +96,7 @@ def run(
     sb = SupabaseClient(supabase_url, service_key)
 
     today = today or today_shanghai()
+    today_str = today.isoformat()
     deadline_mode = get_env("REMINDER_DEADLINE_MODE", "city_first") or "city_first"
     public_site = (get_env("PUBLIC_SITE_URL", "https://zyp101.github.io") or "https://zyp101.github.io").rstrip("/")
     try:
@@ -105,251 +107,343 @@ def run(
     batch_size = _env_int("SMTP_BATCH_SIZE", 15, 1, 100)
     batch_interval = _env_int("SMTP_BATCH_INTERVAL_SECONDS", 180, 0, 3600)
 
-    provinces, survey_types, tasks, inheritance, subscribers, logs = _load_data(sb, today)
-    province_by_id = {int(p["id"]): p for p in provinces}
-    survey_by_id = {int(t["id"]): t for t in survey_types}
-    tasks_by_pair: dict[tuple[int, int], list[dict]] = {}
-    for task in tasks:
-        pid = int(task.get("province_id") or 0)
-        tid = int(task.get("survey_type_id") or 0)
-        if pid and tid:
-            tasks_by_pair.setdefault((pid, tid), []).append(task)
-    inheritance_by_pair = {
-        (int(row["province_id"]), int(row["survey_type_id"])): (
-            int(row["source_province_id"]),
-            int(row["source_survey_type_id"]),
-        )
-        for row in inheritance
-    }
-    sent_today = {
-        int(log["subscriber_id"])
-        for log in logs
-        if log.get("status") == "sent"
-    }
-    views_cache: dict[tuple[int, int], list[dict]] = {}
-    candidates: list[dict] = []
+    def _skipped_summary(**extra) -> dict:
+        summary = {
+            "date": today_str,
+            "dry_run": dry_run,
+            "active_subscribers": 0,
+            "already_sent_today": 0,
+            "candidates": 0,
+            "sent": 0,
+            "failed": 0,
+            "log_failed": 0,
+            "state_failed": 0,
+            "deferred": 0,
+            "daily_cap": max_daily,
+            "rate_limited": False,
+            "forced": bool(force),
+            "skipped_due_to_stop": False,
+            "skipped_locked": False,
+            "verification_sent_today": 0,
+            "batch_size": batch_size,
+            "batch_interval_seconds": batch_interval,
+        }
+        summary.update(extra)
+        return summary
 
-    for subscriber in subscribers:
-        sid = int(subscriber["id"])
-        if not force and sid in sent_today:
-            continue
-        pid = int(subscriber["province_id"])
-        type_id = int(subscriber.get("survey_type_id") or 0)
-        province = province_by_id.get(pid)
-        survey_type = survey_by_id.get(type_id)
-        if not province or not survey_type:
-            continue
-        cache_key = (pid, type_id)
-        if cache_key not in views_cache:
-            resolved_tasks = _resolve_tasks(pid, type_id, tasks_by_pair, inheritance_by_pair)
-            if not resolved_tasks:
-                continue
-            views_cache[cache_key] = build_task_views(
-                resolved_tasks,
-                {},
-                today,
-                deadline_mode=deadline_mode,
+    lock_acquired = False
+    verification_sent_today = 0
+    if not dry_run:
+        if force:
+            try:
+                mailstate.clear_daily_stop(sb)
+            except Exception as exc:  # noqa: BLE001
+                if verbose:
+                    print(f"⚠️ 清除今日限流停止标记失败：{exc}", file=sys.stderr)
+        else:
+            stop = mailstate.get_daily_stop(sb, today_str)
+            if stop:
+                summary = _skipped_summary(
+                    rate_limited=True,
+                    skipped_due_to_stop=True,
+                    stopped_reason=str(stop.get("reason") or "今日邮件服务已限流停止"),
+                )
+                if verbose:
+                    print(json.dumps(summary, ensure_ascii=False))
+                _write_heartbeat(sb, summary, verbose=verbose)
+                _ping_healthcheck(summary, verbose=verbose)
+                return summary
+
+        locked, holder = mailstate.acquire_lock(
+            sb, "reminder", ttl_minutes=120, preempt_verification=True
+        )
+        if not locked:
+            summary = _skipped_summary(
+                skipped_locked=True,
+                lock_holder=str((holder or {}).get("owner") or ""),
             )
-        urgent, nonurgent, exempt = split_views(views_cache[cache_key])
-        digest_weekday = int(subscriber.get("digest_weekday") or 1)
-        kind = choose_email_kind(urgent, nonurgent, today, digest_weekday)
-        if not kind:
-            continue
-        candidates.append(
-            {
-                "subscriber": subscriber,
-                "province": province,
-                "survey_type": survey_type,
-                "kind": kind,
-                "urgent": urgent,
-                "nonurgent": nonurgent,
-                "exempt": exempt,
-            }
-        )
-
-    candidates = sort_candidates(candidates)
-    available = max(0, max_daily - len(sent_today))
-    if limit is not None:
-        available = min(available, max(0, int(limit)))
-    selected = candidates[:available]
-    deferred = candidates[len(selected):]
+            if verbose:
+                print(json.dumps(summary, ensure_ascii=False))
+            return summary
+        lock_acquired = True
+        try:
+            verification_sent_today = mailstate.get_verification_sent_today(sb, today_str)
+        except Exception as exc:  # noqa: BLE001
+            if verbose:
+                print(f"⚠️ 读取验证邮件当日计数失败，按 0 处理：{exc}", file=sys.stderr)
 
     mailer = None
-    if not dry_run and selected:
-        mailer = create_mailer()
-
-    sent_count = 0
-    failed_count = 0
-    log_failed_count = 0
-    state_failed_count = 0
-    rate_limited = False
-    rate_limit_reason = ""
-    stopped_at = len(selected)
-
-    for idx, cand in enumerate(selected):
-        subscriber = cand["subscriber"]
-        province = cand["province"]
-        survey_type = cand["survey_type"]
-        token = subscriber.get("unsubscribe_token") or ""
-        unsubscribe_url = f"{public_site}/unsubscribe.html?token={quote(str(token))}" if token else None
-        subject, html, text = render_email(
-            province_name=province["name"],
-            today=today,
-            kind=cand["kind"],
-            urgent=cand["urgent"],
-            nonurgent=cand["nonurgent"],
-            exempt=cand["exempt"],
-            unsubscribe_url=unsubscribe_url,
-            survey_type_name=survey_type.get("name") or "农业调查",
-        )
-        email = subscriber["email"]
-        if dry_run:
-            if verbose:
-                print(
-                    f"[dry-run] {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | "
-                    f"urgent={len(cand['urgent'])} weekly={len(cand['nonurgent'])}"
-                )
-            sent_count += 1
-            continue
-
-        log_row = {
-            "send_date": today.isoformat(),
-            "subscriber_id": int(subscriber["id"]),
-            "email": email,
-            "province_id": int(province["id"]),
-            "survey_type_id": int(survey_type["id"]),
-            "kind": cand["kind"],
-            "status": "failed",
-            "message_id": None,
-            "error": None,
-        }
-        current_rate_limited = False
-        try:
-            assert mailer is not None
-            message_id = mailer.send(
-                to_email=email,
-                subject=subject,
-                html_content=html,
-                text_content=text,
-                headers={"List-Unsubscribe": f"<{unsubscribe_url}>"} if unsubscribe_url else None,
+    try:
+        provinces, survey_types, tasks, inheritance, subscribers, logs = _load_data(sb, today)
+        province_by_id = {int(p["id"]): p for p in provinces}
+        survey_by_id = {int(t["id"]): t for t in survey_types}
+        tasks_by_pair: dict[tuple[int, int], list[dict]] = {}
+        for task in tasks:
+            pid = int(task.get("province_id") or 0)
+            tid = int(task.get("survey_type_id") or 0)
+            if pid and tid:
+                tasks_by_pair.setdefault((pid, tid), []).append(task)
+        inheritance_by_pair = {
+            (int(row["province_id"]), int(row["survey_type_id"])): (
+                int(row["source_province_id"]),
+                int(row["source_survey_type_id"]),
             )
-            log_row["status"] = "sent"
-            log_row["message_id"] = message_id or None
-            sent_count += 1
+            for row in inheritance
+        }
+        previous_logs = {
+            int(log["subscriber_id"]): log.get("status")
+            for log in logs
+        }
+        sent_today = {sid for sid, status in previous_logs.items() if status == "sent"}
+        views_cache: dict[tuple[int, int], list[dict]] = {}
+        candidates: list[dict] = []
+
+        for subscriber in subscribers:
+            sid = int(subscriber["id"])
+            if not force and sid in sent_today:
+                continue
+            pid = int(subscriber["province_id"])
+            type_id = int(subscriber.get("survey_type_id") or 0)
+            province = province_by_id.get(pid)
+            survey_type = survey_by_id.get(type_id)
+            if not province or not survey_type:
+                continue
+            cache_key = (pid, type_id)
+            if cache_key not in views_cache:
+                resolved_tasks = _resolve_tasks(pid, type_id, tasks_by_pair, inheritance_by_pair)
+                if not resolved_tasks:
+                    continue
+                views_cache[cache_key] = build_task_views(
+                    resolved_tasks,
+                    {},
+                    today,
+                    deadline_mode=deadline_mode,
+                )
+            urgent, nonurgent, exempt = split_views(views_cache[cache_key])
+            digest_weekday = int(subscriber.get("digest_weekday") or 1)
+            kind = choose_email_kind(urgent, nonurgent, today, digest_weekday)
+            if not kind:
+                continue
+            candidates.append(
+                {
+                    "subscriber": subscriber,
+                    "province": province,
+                    "survey_type": survey_type,
+                    "kind": kind,
+                    "urgent": urgent,
+                    "nonurgent": nonurgent,
+                    "exempt": exempt,
+                }
+            )
+
+        candidates = sort_candidates(candidates)
+        available = max(0, max_daily - len(sent_today) - verification_sent_today)
+        if limit is not None:
+            available = min(available, max(0, int(limit)))
+        selected = candidates[:available]
+        deferred = candidates[len(selected):]
+
+        if not dry_run and selected:
+            mailer = create_mailer()
+
+        sent_count = 0
+        failed_count = 0
+        log_failed_count = 0
+        state_failed_count = 0
+        rate_limited = False
+        rate_limit_reason = ""
+        stopped_at = len(selected)
+
+        for idx, cand in enumerate(selected):
+            subscriber = cand["subscriber"]
+            province = cand["province"]
+            survey_type = cand["survey_type"]
+            sid = int(subscriber["id"])
+            token = subscriber.get("unsubscribe_token") or ""
+            unsubscribe_url = f"{public_site}/unsubscribe.html?token={quote(str(token))}" if token else None
+            subject, html, text = render_email(
+                province_name=province["name"],
+                today=today,
+                kind=cand["kind"],
+                urgent=cand["urgent"],
+                nonurgent=cand["nonurgent"],
+                exempt=cand["exempt"],
+                unsubscribe_url=unsubscribe_url,
+                survey_type_name=survey_type.get("name") or "农业调查",
+            )
+            email = subscriber["email"]
+            if dry_run:
+                if verbose:
+                    print(
+                        f"[dry-run] {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | "
+                        f"urgent={len(cand['urgent'])} weekly={len(cand['nonurgent'])}"
+                    )
+                sent_count += 1
+                continue
+
+            log_row = {
+                "send_date": today_str,
+                "subscriber_id": sid,
+                "email": email,
+                "province_id": int(province["id"]),
+                "survey_type_id": int(survey_type["id"]),
+                "kind": cand["kind"],
+                "status": "sending",
+                "message_id": None,
+                "error": None,
+            }
+            force_resend_sent = bool(force and previous_logs.get(sid) == "sent")
+            if not force_resend_sent:
+                # 发送前先占位写入日志：写入失败就不发信，宁可下次再发也不重复发送。
+                try:
+                    sb.upsert("send_log", [dict(log_row)], "send_date,subscriber_id")
+                except Exception as exc:  # noqa: BLE001
+                    log_failed_count += 1
+                    print(f"❌ 发送前占位写入日志失败，跳过 {email}: {exc}", file=sys.stderr)
+                    continue
+
+            current_rate_limited = False
             try:
-                sb.patch(
-                    "subscribers",
-                    {"id": f"eq.{int(subscriber['id'])}"},
-                    {"last_sent_at": datetime.now(timezone.utc).isoformat()},
+                assert mailer is not None
+                message_id = mailer.send(
+                    to_email=email,
+                    subject=subject,
+                    html_content=html,
+                    text_content=text,
+                    headers={"List-Unsubscribe": f"<{unsubscribe_url}>"} if unsubscribe_url else None,
                 )
-            except Exception as exc:  # noqa: BLE001
-                state_failed_count += 1
-                print(f"⚠️ 更新最近发送时间失败 {email}: {exc}", file=sys.stderr)
-            if verbose:
-                print(f"✅ 已发送 {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | {message_id}")
-        except RateLimitError as exc:
-            # 限流/群发拒绝：只记录当前失败，立即停止当天剩余发送；不重试、不计入订阅者失败次数。
-            failed_count += 1
-            log_row["status"] = "failed"
-            log_row["error"] = str(exc)[:1000]
-            rate_limited = True
-            rate_limit_reason = str(exc)[:500]
-            stopped_at = idx + 1
-            current_rate_limited = True
-            print(f"🛑 触发邮件服务限流，立即停止今日剩余发送 {email}: {exc}", file=sys.stderr)
-        except Exception as exc:  # noqa: BLE001 - 单封失败不能中断整批
-            failed_count += 1
-            log_row["status"] = "failed"
-            log_row["error"] = str(exc)[:1000]
-            print(f"❌ 发送失败 {email}: {exc}", file=sys.stderr)
-            permanent = isinstance(exc, RecipientError) and exc.permanent
-            if permanent or _is_recipient_failure(exc):
-                fail_count = int(subscriber.get("failure_count") or 0) + 1
-                patch = {"failure_count": fail_count, "last_error": str(exc)[:500]}
-                if permanent or fail_count >= 5:
-                    patch["status"] = "bounced"
+                log_row["status"] = "sent"
+                log_row["message_id"] = message_id or None
+                sent_count += 1
                 try:
-                    sb.patch("subscribers", {"id": f"eq.{int(subscriber['id'])}"}, patch)
-                    if patch.get("status") == "bounced":
-                        reason = "邮箱地址无效" if permanent else f"连续失败 {fail_count} 次"
-                        print(f"⚠️ {reason}，已暂停订阅：{email}", file=sys.stderr)
-                except Exception as patch_exc:  # noqa: BLE001
+                    sb.patch(
+                        "subscribers",
+                        {"id": f"eq.{sid}"},
+                        {"last_sent_at": datetime.now(timezone.utc).isoformat()},
+                    )
+                except Exception as exc:  # noqa: BLE001
                     state_failed_count += 1
-                    print(f"⚠️ 更新订阅失败次数失败 {email}: {patch_exc}", file=sys.stderr)
-
-        try:
-            sb.upsert("send_log", [log_row], "send_date,subscriber_id")
-        except Exception as exc:  # noqa: BLE001
-            log_failed_count += 1
-            print(f"❌ 写入发送日志失败 {email}: {exc}", file=sys.stderr)
-
-        if current_rate_limited:
-            break
-
-        if (
-            batch_interval > 0
-            and batch_size > 0
-            and (idx + 1) % batch_size == 0
-            and (idx + 1) < len(selected)
-        ):
-            if mailer is not None and hasattr(mailer, "close"):
+                    print(f"⚠️ 更新最近发送时间失败 {email}: {exc}", file=sys.stderr)
+                if verbose:
+                    print(f"✅ 已发送 {email} | {province['name']}{survey_type.get('name') or ''} | {cand['kind']} | {message_id}")
+            except RateLimitError as exc:
+                # 限流/群发拒绝：记录当前失败，写入当天停止标记并立即停止；不重试、不计入订阅者失败次数。
+                failed_count += 1
+                log_row["status"] = "failed"
+                log_row["error"] = str(exc)[:1000]
+                rate_limited = True
+                rate_limit_reason = str(exc)[:500]
+                stopped_at = idx + 1
+                current_rate_limited = True
+                print(f"🛑 触发邮件服务限流，立即停止今日剩余发送 {email}: {exc}", file=sys.stderr)
                 try:
-                    mailer.close()
-                except Exception:  # noqa: BLE001
-                    pass
-            remaining = len(selected) - (idx + 1)
-            if verbose:
-                print(
-                    f"⏳ 已处理 {idx + 1}/{len(selected)} 封，休息 {batch_interval} 秒后继续"
-                    f"（剩余 {remaining} 封）"
-                )
-            time.sleep(batch_interval)
+                    mailstate.set_daily_stop(sb, today_str, rate_limit_reason, "reminder")
+                except Exception as stop_exc:  # noqa: BLE001
+                    state_failed_count += 1
+                    print(f"⚠️ 写入今日限流停止标记失败：{stop_exc}", file=sys.stderr)
+            except Exception as exc:  # noqa: BLE001 - 单封失败不能中断整批
+                failed_count += 1
+                log_row["status"] = "failed"
+                log_row["error"] = str(exc)[:1000]
+                print(f"❌ 发送失败 {email}: {exc}", file=sys.stderr)
+                permanent = isinstance(exc, RecipientError) and exc.permanent
+                if permanent or _is_recipient_failure(exc):
+                    fail_count = int(subscriber.get("failure_count") or 0) + 1
+                    patch = {"failure_count": fail_count, "last_error": str(exc)[:500]}
+                    if permanent or fail_count >= 5:
+                        patch["status"] = "bounced"
+                    try:
+                        sb.patch("subscribers", {"id": f"eq.{sid}"}, patch)
+                        if patch.get("status") == "bounced":
+                            reason = "邮箱地址无效" if permanent else f"连续失败 {fail_count} 次"
+                            print(f"⚠️ {reason}，已暂停订阅：{email}", file=sys.stderr)
+                    except Exception as patch_exc:  # noqa: BLE001
+                        state_failed_count += 1
+                        print(f"⚠️ 更新订阅失败次数失败 {email}: {patch_exc}", file=sys.stderr)
 
-    if mailer is not None and hasattr(mailer, "close"):
-        try:
-            mailer.close()
-        except Exception:  # noqa: BLE001
-            pass
+            # 强制重发已成功订阅者且本次失败时，保留当天原有的 sent 记录，不降级为 failed。
+            if not (force_resend_sent and log_row["status"] == "failed"):
+                try:
+                    sb.upsert("send_log", [log_row], "send_date,subscriber_id")
+                except Exception as exc:  # noqa: BLE001
+                    log_failed_count += 1
+                    print(f"❌ 写入发送日志失败 {email}: {exc}", file=sys.stderr)
 
-    remaining_after_stop = max(0, len(selected) - stopped_at) if rate_limited else 0
-    deferred_total = len(deferred) + remaining_after_stop
-    summary = {
-        "date": today.isoformat(),
-        "dry_run": dry_run,
-        "active_subscribers": len(subscribers),
-        "already_sent_today": len(sent_today),
-        "candidates": len(candidates),
-        "sent": sent_count,
-        "failed": failed_count,
-        "log_failed": log_failed_count,
-        "state_failed": state_failed_count,
-        "deferred": deferred_total,
-        "daily_cap": max_daily,
-        "rate_limited": rate_limited,
-        "forced": bool(force),
-        "batch_size": batch_size,
-        "batch_interval_seconds": batch_interval,
-    }
-    if rate_limit_reason:
-        summary["stopped_reason"] = rate_limit_reason
-    if verbose:
-        print(json.dumps(summary, ensure_ascii=False))
-    if rate_limited:
-        print(
-            f"⚠️ 邮件服务限流，今日剩余 {remaining_after_stop} 封已延后，"
-            "请勿手动连续重试，下次定时任务会自动补发。",
-            file=sys.stderr,
-        )
-    if deferred:
-        print(
-            f"⚠️ 今日达到 {max_daily} 封上限，已延后 {len(deferred)} 封；"
-            "请保持每日实际发送量在上限以内。",
-            file=sys.stderr,
-        )
-    if not dry_run:
-        _write_heartbeat(sb, summary, verbose=verbose)
-        _ping_healthcheck(summary, verbose=verbose)
-    return summary
+            if current_rate_limited:
+                break
+
+            if (
+                batch_interval > 0
+                and batch_size > 0
+                and (idx + 1) % batch_size == 0
+                and (idx + 1) < len(selected)
+            ):
+                if mailer is not None and hasattr(mailer, "close"):
+                    try:
+                        mailer.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                remaining = len(selected) - (idx + 1)
+                if verbose:
+                    print(
+                        f"⏳ 已处理 {idx + 1}/{len(selected)} 封，休息 {batch_interval} 秒后继续"
+                        f"（剩余 {remaining} 封）"
+                    )
+                time.sleep(batch_interval)
+
+        remaining_after_stop = max(0, len(selected) - stopped_at) if rate_limited else 0
+        deferred_total = len(deferred) + remaining_after_stop
+        summary = {
+            "date": today_str,
+            "dry_run": dry_run,
+            "active_subscribers": len(subscribers),
+            "already_sent_today": len(sent_today),
+            "candidates": len(candidates),
+            "sent": sent_count,
+            "failed": failed_count,
+            "log_failed": log_failed_count,
+            "state_failed": state_failed_count,
+            "deferred": deferred_total,
+            "daily_cap": max_daily,
+            "rate_limited": rate_limited,
+            "forced": bool(force),
+            "skipped_due_to_stop": False,
+            "skipped_locked": False,
+            "verification_sent_today": verification_sent_today,
+            "batch_size": batch_size,
+            "batch_interval_seconds": batch_interval,
+        }
+        if rate_limit_reason:
+            summary["stopped_reason"] = rate_limit_reason
+        if verbose:
+            print(json.dumps(summary, ensure_ascii=False))
+        if rate_limited:
+            print(
+                f"⚠️ 邮件服务限流，今日剩余 {remaining_after_stop} 封已延后，"
+                "今日自动任务不再重试（手动 force 才覆盖）。",
+                file=sys.stderr,
+            )
+        if deferred:
+            print(
+                f"⚠️ 今日达到 {max_daily} 封上限，已延后 {len(deferred)} 封；"
+                "请保持每日实际发送量在上限以内。",
+                file=sys.stderr,
+            )
+        if not dry_run:
+            _write_heartbeat(sb, summary, verbose=verbose)
+            _ping_healthcheck(summary, verbose=verbose)
+        return summary
+    finally:
+        if mailer is not None and hasattr(mailer, "close"):
+            try:
+                mailer.close()
+            except Exception:  # noqa: BLE001
+                pass
+        if lock_acquired:
+            try:
+                mailstate.release_lock(sb, "reminder")
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _is_recipient_failure(exc: Exception) -> bool:
@@ -425,7 +519,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="忽略今日已发送记录，强制重新发送一遍（同一天会重复发信，谨慎使用）",
+        help="忽略今日已发送记录与限流停止标记，强制重新发送一遍（同一天会重复发信，谨慎使用）",
     )
     args = parser.parse_args(argv)
 

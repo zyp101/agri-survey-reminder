@@ -4,7 +4,9 @@
 - 不依赖外部 Healthchecks.io 账号，也不额外占用订阅者额度；
 - 由 GitHub Actions 定时运行（默认北京时间 09:35、12:35，cron-job.org 09:30、12:30 外部触发）；
 - 读取 app_meta.last_reminder_run，判断是否超过 22 小时未运行、是否有发送失败、限流中止或达到每日上限产生延后；
-- 异常时只给 app_admins 中 role=admin 的账号发送邮件，并按“日期 + 异常原因”去重，避免重复轰炸。
+- 读取 app_meta.last_verification_run 并检查待验证订阅积压，覆盖新订阅验证邮件链路；
+- 异常时只给 app_admins 中 role=admin 的账号发送邮件，并按“日期 + 异常原因”去重，避免重复轰炸；
+- 遵守 app_meta 中的当日限流停止标记（mail_daily_stop），当天已限流则不再发告警邮件。
 """
 from __future__ import annotations
 
@@ -15,12 +17,15 @@ import json
 import sys
 from datetime import datetime, timezone
 
+from . import mailstate
 from .config import SHANGHAI_TZ, get_env, load_env, require_env
 from .mailer import RateLimitError, create_mailer
 from .supabase_client import SupabaseClient
 
 BEIJING = SHANGHAI_TZ
 DEFAULT_STALE_HOURS = 22
+DEFAULT_VERIFICATION_STALE_MINUTES = 30
+DEFAULT_VERIFICATION_BACKLOG_MINUTES = 15
 
 
 def _parse_dt(value: str | None) -> datetime | None:
@@ -68,6 +73,68 @@ def evaluate_heartbeat_details(
     return findings
 
 
+def evaluate_verification_details(
+    row: dict | None,
+    now_utc: datetime,
+    stale_minutes: float = DEFAULT_VERIFICATION_STALE_MINUTES,
+) -> list[tuple[str, str]]:
+    """检查订阅验证邮件任务的最近一次运行心跳。"""
+    findings: list[tuple[str, str]] = []
+    if not row:
+        return [(
+            "verification_heartbeat_missing",
+            "尚未记录到订阅验证邮件运行心跳，请检查 verify-mailer 工作流是否已触发。",
+        )]
+    value = row.get("value") if isinstance(row.get("value"), dict) else {}
+    finished_raw = value.get("finished_at") or row.get("updated_at")
+    finished = _parse_dt(finished_raw)
+    if finished is None:
+        findings.append(("verification_heartbeat_time_invalid", "验证邮件运行记录缺少有效时间。"))
+    else:
+        age_minutes = (now_utc - finished).total_seconds() / 60
+        if age_minutes > stale_minutes:
+            findings.append((
+                "verification_heartbeat_stale",
+                f"上次验证邮件任务距今 {age_minutes:.0f} 分钟，已超过 {stale_minutes:g} 分钟。",
+            ))
+    if value.get("rate_limited"):
+        extra = f"（{value.get('stopped_reason')}）" if value.get("stopped_reason") else ""
+        findings.append(("verification_rate_limited", f"上次验证邮件因邮箱限流提前停止{extra}。"))
+    if int(value.get("failed") or 0) > 0:
+        findings.append(("verification_send_failed", f"上次验证邮件有 {int(value.get('failed') or 0)} 封发送失败。"))
+    if int(value.get("state_failed") or 0) > 0:
+        findings.append(("verification_state_failed", f"上次验证邮件有 {int(value.get('state_failed') or 0)} 次状态更新失败。"))
+    if int(value.get("invalid") or 0) > 0:
+        findings.append(("verification_invalid", f"上次验证邮件有 {int(value.get('invalid') or 0)} 条订阅因省份/业务停用或数据不完整被取消验证。"))
+    return findings
+
+
+def evaluate_verification_backlog(
+    rows: list[dict] | None,
+    now_utc: datetime,
+    overdue_minutes: float = DEFAULT_VERIFICATION_BACKLOG_MINUTES,
+) -> list[tuple[str, str]]:
+    """检查待验证订阅是否长时间未发出验证邮件（仅统计未超过重试上限的记录）。"""
+    if not rows:
+        return []
+    times = []
+    for row in rows:
+        raw = row.get("last_subscribe_at") or row.get("created_at")
+        parsed = _parse_dt(raw)
+        if parsed is not None:
+            times.append(parsed)
+    if not times:
+        return []
+    oldest = min(times)
+    age_minutes = (now_utc - oldest).total_seconds() / 60
+    if age_minutes > overdue_minutes:
+        return [(
+            "verification_backlog",
+            f"有 {len(rows)} 个待验证订阅超过 {age_minutes:.0f} 分钟仍未发出验证邮件（最早提交于 {oldest.isoformat()}）。",
+        )]
+    return []
+
+
 def evaluate_heartbeat(row: dict | None, now_utc: datetime, stale_hours: float = DEFAULT_STALE_HOURS) -> list[str]:
     """返回异常原因文本列表；空列表表示运行正常。"""
     return [message for _, message in evaluate_heartbeat_details(row, now_utc, stale_hours)]
@@ -79,7 +146,7 @@ def reason_key_from_findings(findings: list[tuple[str, str]]) -> str:
     return hashlib.sha256("|".join(codes).encode("utf-8")).hexdigest()[:16]
 
 
-def _alert_email(reasons: list[str], row: dict | None, now_utc: datetime) -> tuple[str, str, str]:
+def _alert_email(reasons: list[str], row: dict | None, now_utc: datetime, verification_row: dict | None = None) -> tuple[str, str, str]:
     base_url = (get_env("PUBLIC_SITE_URL") or "https://zyp101.github.io").rstrip("/")
     admin_url = f"{base_url}/admin.html"
     site_url = f"{base_url}/"
@@ -91,11 +158,18 @@ def _alert_email(reasons: list[str], row: dict | None, now_utc: datetime) -> tup
         f"发送 {value.get('sent', '—')} 封，失败 {value.get('failed', 0)} 封，"
         f"延后 {value.get('deferred', 0)} 封"
     )
+    ver_value = (verification_row or {}).get("value") if isinstance((verification_row or {}).get("value"), dict) else {}
+    ver_summary = (
+        f"验证邮件：待验证 {ver_value.get('pending_unverified', '—')}，"
+        f"发送 {ver_value.get('sent', '—')}，失败 {ver_value.get('failed', 0)}"
+        if ver_value else "验证邮件：暂无运行记录"
+    )
     subject = "【统计调查任务提醒】运行异常告警"
     lines = [
         f"检测时间：{when_text}（北京时间）",
         f"异常说明：{'；'.join(reasons)}",
         summary,
+        ver_summary,
         "",
         f"请检查 cron-job.org 定时任务和 GitHub Actions：https://github.com/zyp101/agri-survey-reminder/actions",
         f"管理后台：{admin_url}",
@@ -109,6 +183,7 @@ def _alert_email(reasons: list[str], row: dict | None, now_utc: datetime) -> tup
         f"<p><strong>检测时间：</strong>{html.escape(when_text)}（北京时间）</p>"
         f"<p><strong>异常说明：</strong>{html.escape('；'.join(reasons))}</p>"
         f"<p><strong>{html.escape(summary)}</strong></p>"
+        f"<p>{html.escape(ver_summary)}</p>"
         "<p>请检查 cron-job.org 定时任务和 GitHub Actions 是否正常触发。</p>"
         f"<p><a href=\"{html.escape(admin_url)}\">打开管理后台</a> ｜ "
         f"<a href=\"{html.escape(site_url)}\">打开展示页面</a></p>"
@@ -121,6 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="监控提醒任务心跳并通知管理员")
     parser.add_argument("--dry-run", action="store_true", help="只检查并输出异常原因，不发邮件、不写去重记录")
     parser.add_argument("--stale-hours", type=float, default=None, help="超过多少小时未运行视为异常（默认 22）")
+    parser.add_argument("--verification-stale-minutes", type=float, default=None, help="验证邮件任务超过多少分钟未运行视为异常（默认 30）")
     args = parser.parse_args(argv)
     load_env()
 
@@ -131,22 +207,57 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             stale_hours = DEFAULT_STALE_HOURS
 
+    verification_stale_minutes = args.verification_stale_minutes
+    if verification_stale_minutes is None:
+        try:
+            verification_stale_minutes = float(get_env("MONITOR_VERIFICATION_STALE_MINUTES") or DEFAULT_VERIFICATION_STALE_MINUTES)
+        except ValueError:
+            verification_stale_minutes = DEFAULT_VERIFICATION_STALE_MINUTES
+    try:
+        backlog_minutes = float(get_env("MONITOR_VERIFICATION_BACKLOG_MINUTES") or DEFAULT_VERIFICATION_BACKLOG_MINUTES)
+    except ValueError:
+        backlog_minutes = DEFAULT_VERIFICATION_BACKLOG_MINUTES
+    try:
+        verify_max_attempts = max(1, int(get_env("VERIFY_MAX_ATTEMPTS") or "5"))
+    except ValueError:
+        verify_max_attempts = 5
+
     sb = SupabaseClient(require_env("SUPABASE_URL"), require_env("SUPABASE_SERVICE_ROLE_KEY"))
-    rows = sb.select(
+    meta_rows = sb.select(
         "app_meta",
         "key,value,updated_at",
-        params={"key": "eq.last_reminder_run"},
+        params={"key": "in.(last_reminder_run,last_verification_run)"},
         paginate=False,
     )
-    row = rows[0] if rows else None
+    meta_by_key = {r.get("key"): r for r in meta_rows}
+    row = meta_by_key.get("last_reminder_run")
+    verification_row = meta_by_key.get("last_verification_run")
     now_utc = datetime.now(timezone.utc)
     findings = evaluate_heartbeat_details(row, now_utc, stale_hours)
+    findings += evaluate_verification_details(verification_row, now_utc, verification_stale_minutes)
+    try:
+        backlog_rows = sb.select(
+            "subscribers",
+            "id,last_subscribe_at,created_at,confirm_send_count",
+            params={
+                "confirm_token": "not.is.null",
+                "confirm_expires_at": f"gt.{now_utc.isoformat()}",
+                "confirm_email_sent_at": "is.null",
+                "confirm_send_count": f"lt.{verify_max_attempts}",
+                "order": "id.asc",
+            },
+        )
+        findings += evaluate_verification_backlog(backlog_rows, now_utc, backlog_minutes)
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️ 检查待验证订阅积压失败：{exc}", file=sys.stderr)
     reasons = [message for _, message in findings]
     result = {
         "ok": not reasons,
         "checked_at": now_utc.isoformat(),
         "stale_hours": stale_hours,
+        "verification_stale_minutes": verification_stale_minutes,
         "last_run": row.get("value") if row else None,
+        "last_verification_run": verification_row.get("value") if verification_row else None,
         "reasons": reasons,
     }
     if args.dry_run:
@@ -158,6 +269,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     date_str = now_utc.astimezone(BEIJING).strftime("%Y-%m-%d")
+    try:
+        stop = mailstate.get_daily_stop(sb, date_str)
+    except Exception:  # noqa: BLE001
+        stop = None
+    if stop:
+        print(json.dumps({"ok": True, "skipped": "mail_daily_stop", "reason": stop.get("reason")}, ensure_ascii=False))
+        return 0
     reason_key = reason_key_from_findings(findings)
     prev_rows = sb.select(
         "app_meta",
@@ -176,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         print("❌ app_admins 中没有 role=admin 的管理员邮箱，无法发送告警", file=sys.stderr)
         return 2
 
-    subject, html_content, text = _alert_email(reasons, row, now_utc)
+    subject, html_content, text = _alert_email(reasons, row, now_utc, verification_row)
     mailer = create_mailer()
     sent = 0
     failed = 0
@@ -188,6 +306,10 @@ def main(argv: list[str] | None = None) -> int:
             except RateLimitError as exc:
                 failed += 1
                 print(f"🛑 告警邮件触发限流，停止继续发送 {email}: {exc}", file=sys.stderr)
+                try:
+                    mailstate.set_daily_stop(sb, date_str, str(exc)[:500], "monitor")
+                except Exception:  # noqa: BLE001
+                    pass
                 break
             except Exception as exc:  # noqa: BLE001
                 failed += 1

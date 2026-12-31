@@ -181,7 +181,11 @@
     data: { survey_types: [], provinces: [], tasks: [], task_inheritance: [] },
     selectedSurveyType: null,
     selectedProvince: null,
-    activeMonth: 'all'
+    activeMonth: 'all',
+    isLive: false,
+    libraryCache: new Map(),
+    libraryErrors: new Map(),
+    librarySeq: 0
   };
 
   const $ = (id) => document.getElementById(id);
@@ -273,7 +277,7 @@
     return normalize(await resp.json());
   }
 
-  async function fetchSupabase() {
+  async function fetchSupabaseMeta() {
     if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) throw new Error('未配置 Supabase');
     const headers = { apikey: CFG.supabaseAnonKey, Authorization: `Bearer ${CFG.supabaseAnonKey}` };
     const base = CFG.supabaseUrl.replace(/\/$/, '');
@@ -282,13 +286,124 @@
       if (!r.ok) throw new Error(`Supabase ${r.status}`);
       return r.json();
     };
-    const [surveyTypes, provinces, tasks, inheritance] = await Promise.all([
+    // 仅加载业务与省份字典；任务库按“当前省份 + 业务”通过后端 RPC 获取有效任务库，避免全量拉取与 1000 行截断。
+    const [surveyTypes, provinces] = await Promise.all([
       query('survey_types?select=id,name,code,active,sort_order&active=eq.true&order=sort_order.asc,id.asc'),
-      query('provinces?select=*&active=eq.true&order=sort_order.asc,id.asc'),
-      query('tasks?select=*&active=eq.true&order=sort_order.asc,id.asc'),
-      query('task_inheritance?select=*&order=province_id.asc,survey_type_id.asc')
+      query('provinces?select=*&active=eq.true&order=sort_order.asc,id.asc')
     ]);
-    return normalize({ survey_types: surveyTypes, provinces, tasks, task_inheritance: inheritance });
+    return normalize({ survey_types: surveyTypes, provinces, tasks: [], task_inheritance: [] });
+  }
+
+  function normalizeLibrary(raw, provinceId, surveyTypeId) {
+    const tasks = (raw.tasks || []).map(t => ({
+      ...t,
+      id: Number(t.id),
+      province_id: Number(t.province_id),
+      survey_type_id: Number(t.survey_type_id),
+      sort_order: Number(t.sort_order || 100),
+      active: t.active !== false
+    })).filter(t => t.active).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    return {
+      tasks,
+      inherited: Boolean(raw.inherited),
+      sourceProvinceId: raw.source_province_id ? Number(raw.source_province_id) : (raw.inherited ? Number(raw.province_id) : null),
+      sourceTypeId: raw.source_survey_type_id ? Number(raw.source_survey_type_id) : (raw.inherited ? Number(raw.survey_type_id) : null),
+      sourceProvinceName: raw.source_province_name || '',
+      sourceTypeName: raw.source_survey_type_name || '',
+      loading: false
+    };
+  }
+
+  async function fetchEffectiveLibrary(provinceId, surveyTypeId) {
+    const key = `${provinceId}:${surveyTypeId}`;
+    if (state.libraryCache.has(key)) return state.libraryCache.get(key);
+    if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) throw new Error('未配置 Supabase');
+    const headers = {
+      apikey: CFG.supabaseAnonKey,
+      Authorization: `Bearer ${CFG.supabaseAnonKey}`,
+      'Content-Type': 'application/json'
+    };
+    const base = CFG.supabaseUrl.replace(/\/$/, '');
+    const resp = await fetch(`${base}/rest/v1/rpc/get_effective_task_library`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ p_province_id: Number(provinceId), p_survey_type_id: Number(surveyTypeId) })
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data.message || `任务库加载失败（${resp.status}）`);
+    }
+    const raw = await resp.json();
+    const library = normalizeLibrary(raw || {}, provinceId, surveyTypeId);
+    state.libraryCache.set(key, library);
+    state.libraryErrors.delete(key);
+    return library;
+  }
+
+  function libraryKey(provinceId, surveyTypeId) {
+    return `${Number(provinceId)}:${Number(surveyTypeId)}`;
+  }
+
+  function resolveLibraryLocal(provinceId, surveyTypeId) {
+    const own = state.data.tasks.filter(t => Number(t.province_id) === Number(provinceId) && Number(t.survey_type_id) === Number(surveyTypeId));
+    if (own.length) {
+      return {
+        tasks: own, inherited: false, sourceProvinceId: Number(provinceId), sourceTypeId: Number(surveyTypeId),
+        sourceProvinceName: '', sourceTypeName: '', loading: false
+      };
+    }
+    const inheritanceMap = new Map(state.data.task_inheritance.map(x => [`${x.province_id}:${x.survey_type_id}`, x]));
+    let currentProvince = Number(provinceId);
+    let currentType = Number(surveyTypeId);
+    const seen = new Set();
+    while (!seen.has(`${currentProvince}:${currentType}`)) {
+      seen.add(`${currentProvince}:${currentType}`);
+      const link = inheritanceMap.get(`${currentProvince}:${currentType}`);
+      if (!link) break;
+      currentProvince = Number(link.source_province_id);
+      currentType = Number(link.source_survey_type_id);
+      const sourceTasks = state.data.tasks.filter(t => Number(t.province_id) === currentProvince && Number(t.survey_type_id) === currentType);
+      if (sourceTasks.length) {
+        return {
+          tasks: sourceTasks, inherited: true, sourceProvinceId: currentProvince, sourceTypeId: currentType,
+          sourceProvinceName: '', sourceTypeName: '', loading: false
+        };
+      }
+    }
+    return { tasks: [], inherited: false, sourceProvinceId: null, sourceTypeId: null, sourceProvinceName: '', sourceTypeName: '', loading: false };
+  }
+
+  async function ensureLibrary(provinceId, surveyTypeId) {
+    if (!state.isLive) return resolveLibraryLocal(provinceId, surveyTypeId);
+    const key = libraryKey(provinceId, surveyTypeId);
+    if (state.libraryCache.has(key)) return state.libraryCache.get(key);
+    try {
+      return await fetchEffectiveLibrary(provinceId, surveyTypeId);
+    } catch (err) {
+      state.libraryErrors.set(key, err.message || String(err));
+      throw err;
+    }
+  }
+
+  async function refreshLibraryAndRender() {
+    const provinceId = Number(state.selectedProvince || 0);
+    const surveyTypeId = Number(state.selectedSurveyType || 0);
+    if (!provinceId || !surveyTypeId || !state.isLive) {
+      updateSubscribeAvailability();
+      render();
+      return;
+    }
+    const key = libraryKey(provinceId, surveyTypeId);
+    if (!state.libraryCache.has(key) && !state.libraryErrors.has(key)) {
+      updateSubscribeAvailability();
+      render();
+      try {
+        await ensureLibrary(provinceId, surveyTypeId);
+      } catch (err) { /* 错误已记录，下面统一渲染 */ }
+      if (Number(state.selectedProvince) !== provinceId || Number(state.selectedSurveyType) !== surveyTypeId) return;
+    }
+    updateSubscribeAvailability();
+    render();
   }
 
   function populateSelects() {
@@ -329,7 +444,20 @@
       hint.className = 'msg';
       return;
     }
+    const key = libraryKey(provinceId, surveyTypeId);
+    if (state.isLive && state.libraryErrors.has(key)) {
+      btn.disabled = true;
+      hint.textContent = '任务库加载失败，请刷新页面重试';
+      hint.className = 'msg err';
+      return;
+    }
     const library = resolveLibrary(provinceId, surveyTypeId);
+    if (library.loading) {
+      btn.disabled = true;
+      hint.textContent = '正在加载任务库…';
+      hint.className = 'msg';
+      return;
+    }
     if (!library.tasks.length) {
       btn.disabled = true;
       hint.textContent = '该业务暂未配置任务';
@@ -342,26 +470,10 @@
   }
 
   function resolveLibrary(provinceId, surveyTypeId) {
-    const own = state.data.tasks.filter(t => Number(t.province_id) === Number(provinceId) && Number(t.survey_type_id) === Number(surveyTypeId));
-    if (own.length) {
-      return { tasks: own, inherited: false, sourceProvinceId: Number(provinceId), sourceTypeId: Number(surveyTypeId) };
-    }
-    const inheritanceMap = new Map(state.data.task_inheritance.map(x => [`${x.province_id}:${x.survey_type_id}`, x]));
-    let currentProvince = Number(provinceId);
-    let currentType = Number(surveyTypeId);
-    const seen = new Set();
-    while (!seen.has(`${currentProvince}:${currentType}`)) {
-      seen.add(`${currentProvince}:${currentType}`);
-      const link = inheritanceMap.get(`${currentProvince}:${currentType}`);
-      if (!link) break;
-      currentProvince = Number(link.source_province_id);
-      currentType = Number(link.source_survey_type_id);
-      const sourceTasks = state.data.tasks.filter(t => Number(t.province_id) === currentProvince && Number(t.survey_type_id) === currentType);
-      if (sourceTasks.length) {
-        return { tasks: sourceTasks, inherited: true, sourceProvinceId: currentProvince, sourceTypeId: currentType };
-      }
-    }
-    return { tasks: [], inherited: false, sourceProvinceId: null, sourceTypeId: null };
+    if (!state.isLive) return resolveLibraryLocal(provinceId, surveyTypeId);
+    const key = libraryKey(provinceId, surveyTypeId);
+    if (state.libraryCache.has(key)) return state.libraryCache.get(key);
+    return { tasks: [], inherited: false, sourceProvinceId: null, sourceTypeId: null, sourceProvinceName: '', sourceTypeName: '', loading: true };
   }
 
   function buildViews(provinceId, surveyTypeId) {
@@ -416,7 +528,8 @@
       base.deadline = deadline;
       base.days_left = days;
       base.passed_this_year = primaryParsed.month < todayMonth || (primaryParsed.month === todayMonth && primaryParsed.day < todayDay);
-      base.next_cycle = base.passed_this_year && days > 30;
+      // 直接按实际选中的 deadline 是否跨年判断，避免市县已过、省级今年未到时误标“下一年度”。
+      base.next_cycle = deadline.getUTCFullYear() > today.getUTCFullYear();
       if (days === 0) base.kind = 'urgent';
       else if (days <= 7) base.kind = 'urgent';
       else if (days <= 30) base.kind = 'warning';
@@ -545,7 +658,26 @@
       $('monthNavPanel').classList.add('hidden');
       return;
     }
+    const libKey = libraryKey(province.id, surveyType.id);
+    if (state.isLive && state.libraryErrors.has(libKey)) {
+      status.textContent = '任务库加载失败：' + state.libraryErrors.get(libKey);
+      status.classList.remove('hidden');
+      content.innerHTML = '';
+      summary.innerHTML = '';
+      $('monthNav').innerHTML = '';
+      $('monthNavPanel').classList.add('hidden');
+      return;
+    }
     const library = resolveLibrary(province.id, surveyType.id);
+    if (library.loading) {
+      status.textContent = `正在加载“${province.name} · ${surveyType.name}”任务库…`;
+      status.classList.remove('hidden');
+      content.innerHTML = '';
+      summary.innerHTML = '';
+      $('monthNav').innerHTML = '';
+      $('monthNavPanel').classList.add('hidden');
+      return;
+    }
     if (!library.tasks.length) {
       status.textContent = `“${province.name} · ${surveyType.name}”尚未配置调查任务或有效继承，请在管理后台“任务库”或“任务继承”中设置。`;
       status.classList.remove('hidden');
@@ -568,8 +700,10 @@
 
     const srcProvince = library.inherited ? state.data.provinces.find(p => p.id === library.sourceProvinceId) : null;
     const srcType = library.inherited ? state.data.survey_types.find(t => t.id === library.sourceTypeId) : null;
-    const sourcePill = (library.inherited && srcProvince && srcType)
-      ? `<span class="pill gray">任务来源：${esc(srcProvince.name)} · ${esc(srcType.name)}</span>` : '';
+    const srcProvinceName = library.sourceProvinceName || (srcProvince ? srcProvince.name : '');
+    const srcTypeName = library.sourceTypeName || (srcType ? srcType.name : '');
+    const sourcePill = (library.inherited && srcProvinceName && srcTypeName)
+      ? `<span class="pill gray">任务来源：${esc(srcProvinceName)} · ${esc(srcTypeName)}</span>` : '';
     status.classList.add('hidden');
     summary.innerHTML = `
       <span class="pill">${esc(surveyType.name)} · ${esc(province.name)}</span>
@@ -642,9 +776,18 @@
     if (!email) return setSubscribeMsg('请输入邮箱。', false);
     if (!surveyTypeId) return setSubscribeMsg('请选择订阅业务。', false);
     if (!provinceId) return setSubscribeMsg('请选择订阅省份。', false);
+    try {
+      await ensureLibrary(provinceId, surveyTypeId);
+    } catch (err) {
+      setSubscribeMsg(err.message || '任务库加载失败，请刷新页面重试。', false);
+      updateSubscribeAvailability();
+      render();
+      return;
+    }
     if (!resolveLibrary(provinceId, surveyTypeId).tasks.length) {
       setSubscribeMsg('该业务暂未配置任务，暂不可订阅。', false);
       updateSubscribeAvailability();
+      render();
       return;
     }
     if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) {
@@ -671,7 +814,7 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
-      setSubscribeMsg('提交成功，请前往邮箱点击验证链接完成订阅；验证成功后才会开始收到提醒。', true);
+      setSubscribeMsg('提交成功，请前往邮箱打开验证链接，并在验证页面点击“确认验证订阅”；验证成功后才会开始收到提醒。', true);
       $('subEmail').value = '';
     } catch (err) {
       setSubscribeMsg(err.message || '订阅失败，请稍后重试。', false);
@@ -681,40 +824,40 @@
   }
 
   async function init() {
+    const onSelectChange = () => {
+      state.activeMonth = 'all';
+      refreshLibraryAndRender();
+    };
     $('surveyTypeSelect').addEventListener('change', (e) => {
       state.selectedSurveyType = Number(e.target.value);
       $('subSurveyType').value = e.target.value;
-      state.activeMonth = 'all';
-      updateSubscribeAvailability();
-      render();
+      onSelectChange();
     });
     $('subSurveyType').addEventListener('change', (e) => {
       state.selectedSurveyType = Number(e.target.value);
       $('surveyTypeSelect').value = e.target.value;
-      state.activeMonth = 'all';
-      updateSubscribeAvailability();
-      render();
+      onSelectChange();
     });
     $('provinceSelect').addEventListener('change', (e) => {
       state.selectedProvince = Number(e.target.value);
       $('subProvince').value = e.target.value;
-      state.activeMonth = 'all';
-      updateSubscribeAvailability();
-      render();
+      onSelectChange();
     });
     $('subProvince').addEventListener('change', (e) => {
       state.selectedProvince = Number(e.target.value);
       $('provinceSelect').value = e.target.value;
-      state.activeMonth = 'all';
-      updateSubscribeAvailability();
-      render();
+      onSelectChange();
     });
     $('subscribeForm').addEventListener('submit', handleSubscribe);
 
     try {
       let data = null;
       let fallbackRaw = null;
-      try { data = await fetchSupabase(); } catch (e) { /* fall through */ }
+      let live = false;
+      try {
+        data = await fetchSupabaseMeta();
+        live = true;
+      } catch (e) { /* fall through to snapshot */ }
       if (!data && window.APP_DATA_FALLBACK) {
         fallbackRaw = window.APP_DATA_FALLBACK;
         data = normalize(fallbackRaw);
@@ -726,6 +869,7 @@
         data = normalize(fallbackRaw);
       }
       state.data = data;
+      state.isLive = live;
       if (fallbackRaw) {
         const rawTime = fallbackRaw.generated_at ? new Date(fallbackRaw.generated_at) : null;
         $('snapshotTime').textContent = rawTime && !isNaN(rawTime)
@@ -734,7 +878,7 @@
         $('snapshotNotice').classList.remove('hidden');
       }
       populateSelects();
-      render();
+      await refreshLibraryAndRender();
     } catch (err) {
       $('status').textContent = '加载失败：' + (err.message || String(err));
     }

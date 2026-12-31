@@ -237,7 +237,17 @@
 
     <section id="tab-subscribers" class="tab-panel hidden">
       <div class="card">
-        <div class="split"><h2>订阅者</h2><div class="actions"><button type="button" class="secondary" id="refreshSubsBtn">刷新</button><span class="muted" id="subCount"></span></div></div>
+        <div class="split"><h2>订阅者</h2><div class="actions">
+          <select id="subStatusFilter" title="按订阅状态筛选">
+            <option value="all">全部状态</option>
+            <option value="active">已订阅</option>
+            <option value="pending_change">已订阅·待验证切换省份</option>
+            <option value="pending">待验证</option>
+            <option value="pending_expired">待验证已过期</option>
+            <option value="unsubscribed">已退订</option>
+            <option value="bounced">发送异常</option>
+          </select>
+          <button type="button" class="secondary" id="refreshSubsBtn">刷新</button><span class="muted" id="subCount"></span></div></div>
         <div class="table-wrap"><table>
           <thead><tr><th>ID</th><th>邮箱</th><th>业务</th><th>省份</th><th>状态</th><th>失败次数</th><th>最近发送</th><th>周报日</th><th>订阅时间</th><th>退订时间</th><th>操作</th></tr></thead>
           <tbody id="subscriberBody"></tbody>
@@ -388,24 +398,31 @@
     }
   }
 
+  let refreshInFlight = null;
+
   async function refreshSession() {
+    // 并发请求共用同一个刷新 Promise，避免多个请求同时拿同一个 refresh_token 轮换而互相失效。
+    if (refreshInFlight) return refreshInFlight;
     if (!state.refreshToken || !base || !anonKey) return false;
-    try {
-      const resp = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
-        method: 'POST',
-        headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: state.refreshToken })
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.access_token) return false;
-      state.token = data.access_token;
-      if (data.refresh_token) state.refreshToken = data.refresh_token;
-      sessionStorage.setItem('agri_admin_token', state.token);
-      sessionStorage.setItem('agri_admin_refresh_token', state.refreshToken);
-      return true;
-    } catch (e) {
-      return false;
-    }
+    refreshInFlight = (async () => {
+      try {
+        const resp = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: state.refreshToken })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.access_token) return false;
+        state.token = data.access_token;
+        if (data.refresh_token) state.refreshToken = data.refresh_token;
+        sessionStorage.setItem('agri_admin_token', state.token);
+        sessionStorage.setItem('agri_admin_refresh_token', state.refreshToken);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    })().finally(() => { refreshInFlight = null; });
+    return refreshInFlight;
   }
 
   async function ensureFreshToken() {
@@ -443,23 +460,47 @@
     state.provinceName = scope.province_name || '';
   }
 
+  function fmtHeartbeatTime(row) {
+    const when = row && row.updated_at ? new Date(row.updated_at) : null;
+    return when && !isNaN(when) ? when.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知时间';
+  }
+
   async function loadSystemStatus() {
     try {
-      const rows = await api('/rest/v1/app_meta?select=key,value,updated_at&key=eq.last_reminder_run');
-      const row = Array.isArray(rows) ? rows[0] : null;
+      const rows = await api('/rest/v1/app_meta?select=key,value,updated_at&key=in.(last_reminder_run,last_verification_run)');
+      const byKey = new Map((Array.isArray(rows) ? rows : []).map(r => [r.key, r]));
+      const row = byKey.get('last_reminder_run') || null;
+      const verRow = byKey.get('last_verification_run') || null;
+      let pendingCount = null;
+      if (state.role === 'admin') try {
+        const nowIso = new Date().toISOString();
+        const pendingRows = await api(`/rest/v1/subscribers?select=id&status=eq.pending&confirmed_at=is.null&confirm_token=not.is.null&confirm_expires_at=gt.${encodeURIComponent(nowIso)}&confirm_send_count=lt.5`);
+        pendingCount = Array.isArray(pendingRows) ? pendingRows.length : null;
+      } catch (e) { pendingCount = null; }
       const el = $('systemStatus');
+      let reminderHtml = '';
       if (!row) {
-        el.textContent = '系统状态：尚未记录提醒运行心跳（首次运行提醒任务后显示）。';
-        el.classList.remove('hidden');
-        return;
+        reminderHtml = '提醒任务：尚未记录运行心跳（首次运行提醒任务后显示）';
+      } else {
+        const v = row.value || {};
+        const when = row.updated_at ? new Date(row.updated_at) : null;
+        const ageH = when ? (Date.now() - when.getTime()) / 3600000 : 999;
+        const warn = ageH > 22;
+        reminderHtml = `上次提醒运行 <strong>${esc(fmtHeartbeatTime(row))}</strong>；发送 ${esc(v.sent ?? '—')} 封，失败 ${esc(v.failed ?? 0)} 封，延后 ${esc(v.deferred ?? 0)} 封。` +
+          (warn ? ' <span class="tag off">超过 22 小时未更新，请检查 cron-job.org 定时任务和 GitHub Actions。</span>' : ' <span class="tag on">提醒正常</span>');
       }
-      const v = row.value || {};
-      const when = row.updated_at ? new Date(row.updated_at) : null;
-      const ageH = when ? (Date.now() - when.getTime()) / 3600000 : 999;
-      const warn = ageH > 22;
-      const timeText = when ? when.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '未知时间';
-      el.innerHTML = `系统状态：上次提醒运行 <strong>${esc(timeText)}</strong>；发送 ${esc(v.sent ?? '—')} 封，失败 ${esc(v.failed ?? 0)} 封，延后 ${esc(v.deferred ?? 0)} 封。` +
-        (warn ? ' <span class="tag off">超过 22 小时未更新，请检查 cron-job.org 定时任务和 GitHub Actions。</span>' : ' <span class="tag on">运行正常</span>');
+      let verHtml = '';
+      if (!verRow) {
+        verHtml = '订阅验证：尚未记录运行心跳（请检查 verify-mailer 工作流或 cron-job.org 验证触发任务）';
+      } else {
+        const vv = verRow.value || {};
+        const whenV = verRow.updated_at ? new Date(verRow.updated_at) : null;
+        const ageM = whenV ? (Date.now() - whenV.getTime()) / 60000 : 999;
+        const warnV = ageM > 30;
+        verHtml = `订阅验证 <strong>${esc(fmtHeartbeatTime(verRow))}</strong>；待验证 ${esc(pendingCount ?? vv.pending_unverified ?? 0)} 条，本次发送 ${esc(vv.sent ?? 0)} 封，失败 ${esc(vv.failed ?? 0)} 封。` +
+          (warnV ? ' <span class="tag off">超过 30 分钟未更新，请检查验证邮件定时触发。</span>' : ' <span class="tag on">验证正常</span>');
+      }
+      el.innerHTML = `系统状态：<br>${reminderHtml}<br>${verHtml}`;
       el.classList.remove('hidden');
     } catch (e) {
       const el = $('systemStatus');
@@ -509,7 +550,7 @@
     const scope = await fetchMyScope();
     if (!scope) {
       clearAuth();
-      throw new Error('该账号尚未分配后台权限，请联系管理员在“账号管理”中配置角色。');
+      throw new Error('账号已锁定或尚未分配后台权限，请联系管理员在“账号管理”中重置密码或配置角色。');
     }
     applyScope(scope);
     sessionStorage.setItem('agri_admin_token', state.token);
@@ -543,12 +584,26 @@
     return true;
   }
 
+  async function fetchAllPages(pathBase, pageSize = 1000) {
+    const rows = [];
+    let offset = 0;
+    while (true) {
+      const sep = pathBase.includes('?') ? '&' : '?';
+      const batch = await api(`${pathBase}${sep}limit=${pageSize}&offset=${offset}`);
+      if (!Array.isArray(batch) || !batch.length) break;
+      rows.push(...batch);
+      if (batch.length < pageSize) break;
+      offset += batch.length;
+    }
+    return rows;
+  }
+
   async function loadBaseData() {
     const [surveyTypes, provinces, tasks, inheritance] = await Promise.all([
-      api('/rest/v1/survey_types?select=*&order=sort_order.asc,id.asc'),
-      api('/rest/v1/provinces?select=*&order=sort_order.asc,id.asc'),
-      api('/rest/v1/tasks?select=*&order=sort_order.asc,id.asc'),
-      api('/rest/v1/task_inheritance?select=*&order=province_id.asc,survey_type_id.asc')
+      fetchAllPages('/rest/v1/survey_types?select=*&order=sort_order.asc,id.asc'),
+      fetchAllPages('/rest/v1/provinces?select=*&order=sort_order.asc,id.asc'),
+      fetchAllPages('/rest/v1/tasks?select=*&order=sort_order.asc,id.asc'),
+      fetchAllPages('/rest/v1/task_inheritance?select=*&order=province_id.asc,survey_type_id.asc')
     ]);
     state.surveyTypes = surveyTypes || [];
     state.provinces = provinces || [];
@@ -1445,34 +1500,83 @@
     } catch (e) { msg('inheritanceMsg', e.message, false); }
   }
 
-  async function loadSubscribers() {
-    try {
-      const rows = [];
-      const pageSize = 1000;
-      while (true) {
-        const batch = await api(`/rest/v1/subscribers?select=id,email,province_id,survey_type_id,status,digest_weekday,created_at,unsubscribed_at,confirmed_at,failure_count,last_error,last_sent_at&order=created_at.desc,id.desc&limit=${pageSize}&offset=${rows.length}`);
-        if (!Array.isArray(batch) || !batch.length) break;
-        rows.push(...batch);
-        if (batch.length < pageSize) break;
+  let subscriberRowsCache = [];
+
+  function subscriberDisplay(r) {
+    const now = Date.now();
+    const expires = r.confirm_expires_at ? new Date(r.confirm_expires_at).getTime() : null;
+    const expired = expires != null && !isNaN(expires) && expires < now;
+    if (r.status === 'pending') {
+      if (expired) return { label: '待验证已过期', cls: 'off', title: '验证链接已过期，用户需重新提交订阅' };
+      if (r.confirm_email_sent_at) return { label: '待验证（验证邮件已发）', cls: 'off', title: `验证邮件发送于 ${r.confirm_email_sent_at}` };
+      if (intOrZero(r.confirm_send_count) >= 5) return { label: '待验证（多次发送失败）', cls: 'off', title: r.confirm_last_error || '' };
+      return { label: '待验证（等待发送）', cls: 'off', title: r.confirm_last_error || '' };
+    }
+    if (r.status === 'active' && r.pending_province_id && Number(r.pending_province_id) !== Number(r.province_id)) {
+      return { label: '已订阅（待验证切换省份）', cls: 'on', title: '用户提交了更换省份，点击验证后才会切换' };
+    }
+    const map = { active: '已订阅', unsubscribed: '已退订', bounced: '发送异常' };
+    return { label: map[r.status] || r.status, cls: r.status === 'active' ? 'on' : 'off', title: r.last_error || '' };
+  }
+
+  function intOrZero(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function renderSubscriberRows() {
+    const filter = ($('subStatusFilter') || {}).value || 'all';
+    const pmap = new Map(state.provinces.map(p => [Number(p.id), p.name]));
+    const fmt = (v) => v ? new Date(v).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '';
+    const now = Date.now();
+    const filtered = subscriberRowsCache.filter(r => {
+      const disp = subscriberDisplay(r);
+      if (filter === 'all') return true;
+      if (filter === 'active') return r.status === 'active';
+      if (filter === 'pending_change') return subscriberDisplay(r).label.includes('切换省份');
+      if (filter === 'pending') return r.status === 'pending' && !disp.label.includes('过期');
+      if (filter === 'pending_expired') return disp.label.includes('过期');
+      return r.status === filter;
+    });
+    $('subscriberBody').innerHTML = filtered.map(r => {
+      const disp = subscriberDisplay(r);
+      let provText = pmap.get(Number(r.province_id)) || String(r.province_id);
+      if (r.pending_province_id && Number(r.pending_province_id) !== Number(r.province_id)) {
+        provText += ` → 待验证：${pmap.get(Number(r.pending_province_id)) || r.pending_province_id}`;
       }
-      const pmap = new Map(state.provinces.map(p => [Number(p.id), p.name]));
-      const active = rows.filter(r => r.status === 'active').length;
-      const unsubscribed = rows.filter(r => r.status === 'unsubscribed').length;
-      const bounced = rows.filter(r => r.status === 'bounced').length;
-      $('subCount').textContent = `共 ${rows.length} 条，已生效 ${active} 条，已退订 ${unsubscribed} 条，发送异常 ${bounced} 条`;
-      const statusText = { active: '已订阅', pending: '待确认（历史）', unsubscribed: '已退订', bounced: '发送异常' };
-      const fmt = (v) => v ? new Date(v).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '';
-      $('subscriberBody').innerHTML = rows.map(r => `
+      return `
         <tr>
-          <td>${esc(r.id)}</td><td>${esc(r.email)}</td><td>${esc(typeName(r.survey_type_id))}</td><td>${esc(pmap.get(Number(r.province_id)) || r.province_id)}</td>
-          <td><span class="tag ${r.status === 'active' ? 'on' : 'off'}">${esc(statusText[r.status] || r.status)}</span></td>
-          <td title="${esc(r.last_error || '')}">${esc(r.failure_count || 0)}</td>
+          <td>${esc(r.id)}</td><td>${esc(r.email)}</td><td>${esc(typeName(r.survey_type_id))}</td><td>${esc(provText)}</td>
+          <td><span class="tag ${disp.cls}" title="${esc(disp.title)}">${esc(disp.label)}</span></td>
+          <td title="${esc(r.last_error || r.confirm_last_error || '')}">${esc(r.failure_count || 0)}</td>
           <td>${esc(fmt(r.last_sent_at))}</td>
           <td>${esc(r.digest_weekday || '')}</td>
           <td>${esc(fmt(r.created_at))}</td>
           <td>${esc(fmt(r.unsubscribed_at))}</td>
           <td><button type="button" class="danger small" onclick="deleteSubscriber(${Number(r.id)})">删除</button></td>
-        </tr>`).join('') || '<tr><td colspan="11" class="muted">暂无订阅者</td></tr>';
+        </tr>`;
+    }).join('') || `<tr><td colspan="11" class="muted">${subscriberRowsCache.length ? '当前筛选条件下没有订阅记录' : '暂无订阅者'}</td></tr>`;
+  }
+
+  async function loadSubscribers() {
+    try {
+      const rows = [];
+      const pageSize = 1000;
+      while (true) {
+        const batch = await api(`/rest/v1/subscribers?select=id,email,province_id,pending_province_id,survey_type_id,status,digest_weekday,created_at,unsubscribed_at,confirmed_at,failure_count,last_error,last_sent_at,confirm_expires_at,confirm_email_sent_at,confirm_send_count,confirm_last_error&order=created_at.desc,id.desc&limit=${pageSize}&offset=${rows.length}`);
+        if (!Array.isArray(batch) || !batch.length) break;
+        rows.push(...batch);
+        if (batch.length < pageSize) break;
+      }
+      subscriberRowsCache = rows;
+      const active = rows.filter(r => r.status === 'active').length;
+      const pending = rows.filter(r => r.status === 'pending').length;
+      const pendingExpired = rows.filter(r => r.status === 'pending' && r.confirm_expires_at && new Date(r.confirm_expires_at).getTime() < Date.now()).length;
+      const pendingChange = rows.filter(r => r.status === 'active' && r.pending_province_id && Number(r.pending_province_id) !== Number(r.province_id)).length;
+      const unsubscribed = rows.filter(r => r.status === 'unsubscribed').length;
+      const bounced = rows.filter(r => r.status === 'bounced').length;
+      $('subCount').textContent = `共 ${rows.length} 条：已生效 ${active} 条（其中待验证切换省份 ${pendingChange} 条），待验证 ${pending} 条（其中已过期 ${pendingExpired} 条），已退订 ${unsubscribed} 条，发送异常 ${bounced} 条`;
+      renderSubscriberRows();
     } catch (e) { $('subCount').textContent = e.message; }
   }
 
@@ -1810,6 +1914,8 @@
     $('inheritFilterType').addEventListener('change', renderInheritance);
     $('inheritFilterSource').addEventListener('input', renderInheritance);
     $('refreshSubsBtn').addEventListener('click', loadSubscribers);
+    const subFilterEl = $('subStatusFilter');
+    if (subFilterEl) subFilterEl.addEventListener('change', renderSubscriberRows);
     $('refreshLogsBtn').addEventListener('click', loadLogs);
     $('createClerkForm').addEventListener('submit', createClerk);
     $('resetClerkForm').addEventListener('submit', resetClerk);

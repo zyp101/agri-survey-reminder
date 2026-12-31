@@ -1,0 +1,135 @@
+"""发信状态协调：当天限流停止标记、验证邮件每日计数、发信互斥锁（存于 app_meta）。
+
+目标：
+- 遇到限流后当天不再由任何自动任务重试（只有手动 force 才覆盖）；
+- 提醒与验证邮件共用每日总发送上限，避免超出 QQ 邮箱额度；
+- 提醒与验证工作流互斥，避免同时占用同一个 QQ SMTP 账号。
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+DAILY_STOP_KEY = "mail_daily_stop"
+VERIFICATION_COUNTER_KEY = "verification_daily_counter"
+LOCK_KEY = "mail_lock"
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_dt(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _get_meta(sb, key: str) -> dict | None:
+    rows = sb.select(
+        "app_meta",
+        "key,value,updated_at",
+        params={"key": f"eq.{key}"},
+        paginate=False,
+    )
+    return rows[0] if rows else None
+
+
+def _set_meta(sb, key: str, value: dict) -> None:
+    sb.upsert("app_meta", [{"key": key, "value": value}], "key")
+
+
+def _delete_meta(sb, key: str) -> None:
+    sb.delete("app_meta", {"key": f"eq.{key}"})
+
+
+def get_daily_stop(sb, today_str: str) -> dict | None:
+    """返回当天的限流停止标记；不是当天则返回 None。"""
+    row = _get_meta(sb, DAILY_STOP_KEY)
+    value = (row or {}).get("value") if isinstance((row or {}).get("value"), dict) else {}
+    if value.get("date") == today_str:
+        return value
+    return None
+
+
+def set_daily_stop(sb, today_str: str, reason: str, source: str) -> None:
+    _set_meta(
+        sb,
+        DAILY_STOP_KEY,
+        {
+            "date": today_str,
+            "reason": str(reason or "")[:500],
+            "source": source,
+            "stopped_at": _now().isoformat(),
+        },
+    )
+
+
+def clear_daily_stop(sb) -> None:
+    _delete_meta(sb, DAILY_STOP_KEY)
+
+
+def get_verification_sent_today(sb, today_str: str) -> int:
+    row = _get_meta(sb, VERIFICATION_COUNTER_KEY)
+    value = (row or {}).get("value") if isinstance((row or {}).get("value"), dict) else {}
+    if value.get("date") != today_str:
+        return 0
+    try:
+        return max(0, int(value.get("sent") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def set_verification_sent_today(sb, today_str: str, sent: int) -> None:
+    _set_meta(
+        sb,
+        VERIFICATION_COUNTER_KEY,
+        {"date": today_str, "sent": max(0, int(sent)), "updated_at": _now().isoformat()},
+    )
+
+
+def peek_fresh_lock(sb) -> dict | None:
+    """返回尚未过期的发信锁（包含 owner/expires_at），过期或不存在返回 None。"""
+    row = _get_meta(sb, LOCK_KEY)
+    value = (row or {}).get("value") if isinstance((row or {}).get("value"), dict) else {}
+    expires = _parse_dt(value.get("expires_at"))
+    if expires and expires > _now():
+        return value
+    return None
+
+
+def acquire_lock(
+    sb,
+    owner: str,
+    ttl_minutes: int,
+    *,
+    preempt_verification: bool = False,
+) -> tuple[bool, dict | None]:
+    """尝试获取发信互斥锁；preempt_verification=True 时提醒任务可抢占验证任务的锁。"""
+    current = peek_fresh_lock(sb)
+    if current:
+        current_owner = str(current.get("owner") or "")
+        if not (preempt_verification and current_owner.startswith("verification")):
+            return False, current
+    now = _now()
+    _set_meta(
+        sb,
+        LOCK_KEY,
+        {
+            "owner": owner,
+            "started_at": now.isoformat(),
+            "expires_at": (now + timedelta(minutes=max(1, int(ttl_minutes)))).isoformat(),
+        },
+    )
+    return True, None
+
+
+def release_lock(sb, owner: str) -> None:
+    current = peek_fresh_lock(sb)
+    if current and str(current.get("owner") or "") == owner:
+        _delete_meta(sb, LOCK_KEY)

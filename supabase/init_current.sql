@@ -81,6 +81,9 @@ create table if not exists public.subscribers (
   confirm_token uuid,
   confirm_expires_at timestamptz,
   confirm_email_sent_at timestamptz,
+  confirm_send_count integer not null default 0,
+  confirm_last_attempt_at timestamptz,
+  confirm_last_error text,
   confirmed_at timestamptz,
   last_subscribe_at timestamptz,
   survey_type_id bigint not null references public.survey_types(id),
@@ -148,6 +151,9 @@ alter table public.subscribers add column if not exists pending_province_id bigi
 alter table public.subscribers add column if not exists confirm_token uuid;
 alter table public.subscribers add column if not exists confirm_expires_at timestamptz;
 alter table public.subscribers add column if not exists confirm_email_sent_at timestamptz;
+alter table public.subscribers add column if not exists confirm_send_count integer not null default 0;
+alter table public.subscribers add column if not exists confirm_last_attempt_at timestamptz;
+alter table public.subscribers add column if not exists confirm_last_error text;
 alter table public.subscribers add column if not exists confirmed_at timestamptz;
 alter table public.subscribers add column if not exists last_subscribe_at timestamptz;
 alter table public.subscribers add column if not exists survey_type_id bigint;
@@ -221,7 +227,7 @@ alter table public.send_log add constraint send_log_kind_check
   check (kind in ('urgent', 'weekly', 'urgent_weekly'));
 alter table public.send_log drop constraint if exists send_log_status_check;
 alter table public.send_log add constraint send_log_status_check
-  check (status in ('sent', 'failed'));
+  check (status in ('sending', 'sent', 'failed'));
 alter table public.send_log drop constraint if exists send_log_subscriber_id_fkey;
 alter table public.send_log add constraint send_log_subscriber_id_fkey
   foreign key (subscriber_id) references public.subscribers(id) on delete cascade;
@@ -435,6 +441,11 @@ as $$
   from public.app_admins a
   where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
     and coalesce(a.password_locked, false) = false
+    and (
+      a.credentials_changed_at is null
+      or coalesce((auth.jwt() ->> 'iat')::numeric, 0) >= ceil(extract(epoch from a.credentials_changed_at))
+    )
+    and extract(epoch from now()) - coalesce((auth.jwt() ->> 'iat')::numeric, 0) <= 900
   limit 1;
 $$;
 
@@ -609,6 +620,149 @@ grant usage, select on all sequences in schema public to anon;
 -- 6. 订阅 / 退订 RPC
 -- ============================================================
 
+-- 解析某省某业务的有效任务库来源：优先自有启用任务，否则沿同业务继承链查找；防循环。
+create or replace function public.resolve_task_library_source(
+  p_province_id bigint,
+  p_survey_type_id bigint
+)
+returns table (source_province_id bigint, source_survey_type_id bigint, inherited boolean, depth integer)
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  cur_province bigint := p_province_id;
+  cur_type bigint := p_survey_type_id;
+  seen text[] := array[]::text[];
+  steps integer := 0;
+  next_province bigint;
+  next_type bigint;
+  key text;
+begin
+  if cur_province is null or cur_type is null then
+    return;
+  end if;
+
+  while steps < 32 loop
+    if exists (
+      select 1 from public.tasks t
+      where t.province_id = cur_province
+        and t.survey_type_id = cur_type
+        and t.active = true
+    ) then
+      return query select cur_province, cur_type,
+        (cur_province <> p_province_id or cur_type <> p_survey_type_id), steps;
+      return;
+    end if;
+
+    key := cur_province::text || ':' || cur_type::text;
+    if key = any(seen) then
+      return;
+    end if;
+    seen := array_append(seen, key);
+
+    select ti.source_province_id, ti.source_survey_type_id
+      into next_province, next_type
+    from public.task_inheritance ti
+    where ti.province_id = cur_province
+      and ti.survey_type_id = cur_type;
+
+    if not found or next_province is null or next_type is null then
+      return;
+    end if;
+    cur_province := next_province;
+    cur_type := next_type;
+    steps := steps + 1;
+  end loop;
+end;
+$$;
+
+-- 公众展示/订阅可用：只返回指定省份 + 业务的有效任务库（含继承），不返回全量任务。
+create or replace function public.get_effective_task_library(
+  p_province_id bigint,
+  p_survey_type_id bigint
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_target_active boolean;
+  v_src_pid bigint;
+  v_src_tid bigint;
+  v_src_inherited boolean;
+  v_tasks jsonb;
+  v_src_province_name text;
+  v_src_type_name text;
+begin
+  select (
+    exists (select 1 from public.provinces where id = p_province_id and active = true)
+    and exists (select 1 from public.survey_types where id = p_survey_type_id and active = true)
+  ) into v_target_active;
+  if not coalesce(v_target_active, false) then
+    return jsonb_build_object(
+      'province_id', p_province_id,
+      'survey_type_id', p_survey_type_id,
+      'inherited', false,
+      'tasks', '[]'::jsonb
+    );
+  end if;
+
+  select r.source_province_id, r.source_survey_type_id, r.inherited
+    into v_src_pid, v_src_tid, v_src_inherited
+  from public.resolve_task_library_source(p_province_id, p_survey_type_id) r
+  limit 1;
+
+  if v_src_pid is null or v_src_tid is null then
+    return jsonb_build_object(
+      'province_id', p_province_id,
+      'survey_type_id', p_survey_type_id,
+      'inherited', false,
+      'tasks', '[]'::jsonb
+    );
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', t.id,
+      'province_id', t.province_id,
+      'survey_type_id', t.survey_type_id,
+      'table_no', t.table_no,
+      'name', t.name,
+      'content', t.content,
+      'period', t.period,
+      'table_type', t.table_type,
+      'unit', t.unit,
+      'exempt', t.exempt,
+      'default_city_md', t.default_city_md,
+      'default_province_md', t.default_province_md,
+      'sort_order', t.sort_order,
+      'active', t.active
+    ) order by t.sort_order asc, t.id asc), '[]'::jsonb)
+    into v_tasks
+  from public.tasks t
+  where t.province_id = v_src_pid
+    and t.survey_type_id = v_src_tid
+    and t.active = true;
+
+  select name into v_src_province_name from public.provinces where id = v_src_pid;
+  select name into v_src_type_name from public.survey_types where id = v_src_tid;
+
+  return jsonb_build_object(
+    'province_id', p_province_id,
+    'survey_type_id', p_survey_type_id,
+    'inherited', coalesce(v_src_inherited, false),
+    'source_province_id', v_src_pid,
+    'source_survey_type_id', v_src_tid,
+    'source_province_name', coalesce(v_src_province_name, ''),
+    'source_survey_type_name', coalesce(v_src_type_name, ''),
+    'tasks', coalesce(v_tasks, '[]'::jsonb)
+  );
+end;
+$$;
+
 create or replace function public.subscribe_task_reminder(
   p_email text,
   p_province_id bigint,
@@ -651,6 +805,13 @@ begin
   where id = p_survey_type_id and active = true;
   if v_survey_type_name is null then
     raise exception '所选业务不存在或未启用';
+  end if;
+
+  -- 服务端校验：该省 + 业务必须有可用的有效任务库（含继承），避免对空任务库创建订阅。
+  if not exists (
+    select 1 from public.resolve_task_library_source(p_province_id, p_survey_type_id)
+  ) then
+    raise exception '该业务暂未配置任务，暂不可订阅';
   end if;
 
   -- 频率限制：同一邮箱每小时最多 3 次，同一 IP 每小时最多 20 次
@@ -703,6 +864,9 @@ begin
     confirm_token = excluded.confirm_token,
     confirm_expires_at = excluded.confirm_expires_at,
     confirm_email_sent_at = null,
+    confirm_send_count = 0,
+    confirm_last_attempt_at = null,
+    confirm_last_error = null,
     last_subscribe_at = now(),
     updated_at = now();
 
@@ -742,6 +906,17 @@ begin
 
   v_province_id := coalesce(v_row.pending_province_id, v_row.province_id);
 
+  if not exists (select 1 from public.provinces where id = v_province_id and active = true)
+     or not exists (select 1 from public.survey_types where id = v_row.survey_type_id and active = true)
+     or not exists (
+       select 1 from public.resolve_task_library_source(v_province_id, v_row.survey_type_id)
+     ) then
+    return jsonb_build_object(
+      'ok', false,
+      'message', '该省份或业务已停用或暂无调查任务，无法完成订阅，请重新选择后提交'
+    );
+  end if;
+
   update public.subscribers
   set status = 'active',
       province_id = v_province_id,
@@ -750,6 +925,9 @@ begin
       confirm_token = null,
       confirm_expires_at = null,
       confirm_email_sent_at = null,
+      confirm_send_count = 0,
+      confirm_last_attempt_at = null,
+      confirm_last_error = null,
       unsubscribed_at = null,
       failure_count = 0,
       last_error = null,
@@ -785,6 +963,9 @@ begin
       confirm_token = null,
       confirm_expires_at = null,
       confirm_email_sent_at = null,
+      confirm_send_count = 0,
+      confirm_last_attempt_at = null,
+      confirm_last_error = null,
       updated_at = now()
   where unsubscribe_token = p_token;
 
@@ -1112,6 +1293,8 @@ revoke all on function public.admin_delete_clerk(text) from public;
 revoke all on function public.subscribe_task_reminder(text, bigint, text, bigint) from public;
 revoke all on function public.confirm_task_reminder(uuid) from public;
 revoke all on function public.unsubscribe_by_token(uuid) from public;
+revoke all on function public.resolve_task_library_source(bigint, bigint) from public;
+revoke all on function public.get_effective_task_library(bigint, bigint) from public;
 
 grant execute on function public.province_region_code(text) to anon, authenticated;
 grant execute on function public.is_admin() to authenticated;
@@ -1127,6 +1310,7 @@ grant execute on function public.admin_delete_clerk(text) to authenticated;
 grant execute on function public.subscribe_task_reminder(text, bigint, text, bigint) to anon, authenticated;
 grant execute on function public.confirm_task_reminder(uuid) to anon, authenticated;
 grant execute on function public.unsubscribe_by_token(uuid) to anon, authenticated;
+grant execute on function public.get_effective_task_library(bigint, bigint) to anon, authenticated;
 
 -- ============================================================
 -- 9. 基础字典数据（32 个省级行政区 + 新疆生产建设兵团；4 类调查业务）

@@ -12,13 +12,19 @@
   p { color: #4b5563; line-height: 1.7; font-size: 14px; }
   .ok { color: #166534; }
   .err { color: #b91c1c; }
+  button { margin-top: 16px; padding: 11px 24px; border: 0; border-radius: 8px; background: #4f46e5; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button:hover { background: #4338ca; }
+  button:disabled { background: #c7d2fe; cursor: not-allowed; }
   a { display: inline-block; margin-top: 16px; color: #4f46e5; text-decoration: none; font-size: 14px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
 <div class="card">
   <h1>验证订阅统计调查任务提醒</h1>
-  <p id="status">正在验证订阅信息……</p>
+  <p id="status">请确认是否验证此邮箱订阅。</p>
+  <button id="confirmBtn" type="button">确认验证订阅</button>
+  <p id="result" class="hidden"></p>
   <a href="index.html">返回任务展示页</a>
 </div>
 <script src="config.js"></script>
@@ -28,6 +34,8 @@
   const base = (CFG.supabaseUrl || '').replace(/\/$/, '');
   const anonKey = CFG.supabaseAnonKey || '';
   const status = document.getElementById('status');
+  const result = document.getElementById('result');
+  const btn = document.getElementById('confirmBtn');
   const params = new URLSearchParams(location.search);
   const token = params.get('token');
 
@@ -36,15 +44,30 @@
     status.className = cls || '';
   }
 
-  async function verify() {
-    if (!token) {
-      setStatus('缺少验证令牌，请使用验证邮件中的完整链接。', 'err');
-      return;
-    }
-    if (!base || !anonKey) {
-      setStatus('验证服务尚未配置，请稍后重试。', 'err');
-      return;
-    }
+  function showResult(text, cls) {
+    result.textContent = text;
+    result.className = cls || '';
+    result.classList.remove('hidden');
+  }
+
+  function ready(message, enabled) {
+    setStatus(message, enabled ? '' : 'err');
+    btn.disabled = !enabled;
+    btn.classList.toggle('hidden', false);
+  }
+
+  if (!token) {
+    ready('缺少验证令牌，请使用验证邮件中的完整链接。', false);
+  } else if (!base || !anonKey) {
+    ready('验证服务尚未配置，请稍后重试。', false);
+  } else {
+    ready('请点击下方“确认验证订阅”按钮，验证成功后才开始接收任务提醒。', true);
+  }
+
+  btn.addEventListener('click', async () => {
+    if (!token || !base || !anonKey) return;
+    btn.disabled = true;
+    btn.textContent = '验证中…';
     try {
       const resp = await fetch(`${base}/rest/v1/rpc/confirm_task_reminder`, {
         method: 'POST',
@@ -59,16 +82,22 @@
       if (!resp.ok) throw new Error(data.message || data.error || `请求失败（${resp.status}）`);
       if (data && data.ok) {
         const label = `${data.province_name || ''}${data.survey_type_name || ''}任务提醒`;
-        setStatus(`验证成功！您已成功订阅“${label}”，之后的提醒将发送到您验证的邮箱。`, 'ok');
+        setStatus('验证成功！', 'ok');
+        showResult(`您已成功订阅“${label}”，之后的提醒将发送到您验证的邮箱。`, 'ok');
+        btn.classList.add('hidden');
       } else {
-        setStatus((data && data.message) || '验证链接无效或已使用。', 'err');
+        setStatus('验证未完成', 'err');
+        showResult((data && data.message) || '验证链接无效或已使用。', 'err');
+        btn.textContent = '重新尝试确认';
+        btn.disabled = false;
       }
     } catch (err) {
-      setStatus('验证失败：' + (err.message || String(err)), 'err');
+      setStatus('验证失败', 'err');
+      showResult(err.message || String(err), 'err');
+      btn.textContent = '重新尝试确认';
+      btn.disabled = false;
     }
-  }
-
-  verify();
+  });
 })();
 </script>
 </body>
