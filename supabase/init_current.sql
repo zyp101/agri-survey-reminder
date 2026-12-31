@@ -22,11 +22,19 @@ create table if not exists public.provinces (
   id bigserial primary key,
   name text not null unique,
   code text unique,
+  region_code text,
   active boolean not null default true,
   sort_order integer not null default 100,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.provinces add column if not exists region_code text;
+alter table public.provinces drop constraint if exists provinces_region_code_check;
+alter table public.provinces add constraint provinces_region_code_check
+  check (region_code is null or region_code ~ '^[0-9]{2}$');
+create unique index if not exists idx_provinces_region_code
+  on public.provinces (region_code) where region_code is not null;
 
 create table if not exists public.survey_types (
   id bigserial primary key,
@@ -576,7 +584,11 @@ drop policy if exists "admin manage survey types" on public.survey_types;
 create policy "admin manage survey types" on public.survey_types for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "public read active tasks" on public.tasks;
-create policy "public read active tasks" on public.tasks for select to anon using (active = true);
+create policy "public read active tasks" on public.tasks for select to anon using (
+  active = true
+  and exists (select 1 from public.provinces p where p.id = tasks.province_id and p.active = true)
+  and exists (select 1 from public.survey_types s where s.id = tasks.survey_type_id and s.active = true)
+);
 drop policy if exists "staff read tasks" on public.tasks;
 create policy "staff read tasks" on public.tasks for select to authenticated using (public.is_staff());
 drop policy if exists "admin manage tasks" on public.tasks;
@@ -589,7 +601,11 @@ drop policy if exists "staff delete own province tasks" on public.tasks;
 create policy "staff delete own province tasks" on public.tasks for delete to authenticated using (public.is_admin() or public.is_clerk_for(province_id));
 
 drop policy if exists "public read task inheritance" on public.task_inheritance;
-create policy "public read task inheritance" on public.task_inheritance for select to anon using (true);
+create policy "public read task inheritance" on public.task_inheritance for select to anon using (
+  exists (select 1 from public.provinces p where p.id = task_inheritance.province_id and p.active = true)
+  and exists (select 1 from public.provinces sp where sp.id = task_inheritance.source_province_id and sp.active = true)
+  and exists (select 1 from public.survey_types s where s.id = task_inheritance.survey_type_id and s.active = true)
+);
 drop policy if exists "staff read task inheritance" on public.task_inheritance;
 create policy "staff read task inheritance" on public.task_inheritance for select to authenticated using (public.is_staff());
 drop policy if exists "admin manage task inheritance" on public.task_inheritance;
@@ -645,6 +661,15 @@ begin
   end if;
 
   while steps < 32 loop
+    -- 来源省份或业务已停用时，不再视为有效来源，避免继承链把停用任务库继续提供给订阅者。
+    if not exists (
+      select 1 from public.provinces p where p.id = cur_province and p.active = true
+    ) or not exists (
+      select 1 from public.survey_types s where s.id = cur_type and s.active = true
+    ) then
+      return;
+    end if;
+
     if exists (
       select 1 from public.tasks t
       where t.province_id = cur_province
@@ -847,7 +872,7 @@ begin
 
   v_weekday := ((abs(hashtext(v_email)) % 7) + 1)::smallint;
 
-  insert into public.subscribers (
+  insert into public.subscribers as s (
     email, survey_type_id, province_id, status, unsubscribe_token, digest_weekday,
     pending_province_id, confirm_token, confirm_expires_at, confirm_email_sent_at,
     last_subscribe_at, confirmed_at, unsubscribed_at,
@@ -860,6 +885,7 @@ begin
     0, null, null
   )
   on conflict (email, survey_type_id) do update set
+    status = 'pending',
     pending_province_id = excluded.pending_province_id,
     confirm_token = excluded.confirm_token,
     confirm_expires_at = excluded.confirm_expires_at,
@@ -867,6 +893,13 @@ begin
     confirm_send_count = 0,
     confirm_last_attempt_at = null,
     confirm_last_error = null,
+    -- 曾经 active 的订阅保留旧 confirmed_at，作为“待验证期间未确认”时恢复原订阅的标记；
+    -- 已退订/发送异常/待验证的订阅彻底清空旧状态，重新验证成功后才会生效。
+    confirmed_at = case when s.status = 'active' then s.confirmed_at else null end,
+    unsubscribed_at = null,
+    failure_count = 0,
+    last_error = null,
+    last_sent_at = case when s.status = 'active' then s.last_sent_at else null end,
     last_subscribe_at = now(),
     updated_at = now();
 
@@ -994,7 +1027,7 @@ begin
   end if;
 
   update public.app_admins
-     set credentials_changed_at = now()
+     set credentials_changed_at = date_trunc('second', now())
    where lower(email) = v_email
      and role in ('admin', 'clerk');
   get diagnostics v_count = row_count;
@@ -1034,7 +1067,7 @@ begin
         'role', a.role,
         'email', a.email,
         'province_id', a.province_id,
-        'province_code', public.province_region_code(p.code),
+        'province_code', coalesce(nullif(p.region_code, ''), public.province_region_code(p.code)),
         'province_name', p.name,
         'password_locked', coalesce(a.password_locked, false),
         'credentials_changed_at', a.credentials_changed_at,
@@ -1053,220 +1086,239 @@ begin
 end;
 $$;
 
-create or replace function public.admin_create_clerk(p_province_id bigint, p_password text)
+-- 旧版录入员账号 SQL 函数已由 Edge Function `admin-clerk` 取代，统一移除，避免绕过 Auth Admin API。
+drop function if exists public.admin_create_clerk(bigint, text);
+drop function if exists public.admin_reset_clerk_password(text, text);
+drop function if exists public.admin_delete_clerk(text);
+
+-- ============================================================
+-- 7.1 发信互斥锁、限频清理与订阅验证辅助 RPC
+-- ============================================================
+
+create or replace function public.acquire_mail_lock(
+  p_owner text,
+  p_ttl_minutes integer default 120,
+  p_preempt_verification boolean default false
+)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_province_id bigint := p_province_id;
-  v_password text := coalesce(p_password, '');
-  v_province_name text;
-  v_region_code text;
-  v_username text;
-  v_email text;
-  v_user_id uuid := gen_random_uuid();
   v_now timestamptz := now();
+  v_owner text := nullif(trim(coalesce(p_owner, '')), '');
+  v_ttl integer := greatest(1, least(coalesce(p_ttl_minutes, 120), 1440));
+  v_row public.app_meta%rowtype;
+  v_value jsonb;
+  v_holder_owner text;
+  v_expires timestamptz;
+  v_new jsonb;
 begin
-  if not public.is_admin() then
-    raise exception '仅管理员可创建录入员账号';
+  if v_owner is null then
+    raise exception '锁 owner 不能为空';
   end if;
 
-  if v_province_id is null then
-    raise exception '请选择要分配录入员账号的省份';
+  -- 先确保锁所在行存在，再对该行加行锁，保证并发事务串行判断。
+  insert into public.app_meta (key, value, updated_at)
+  values ('mail_lock', '{}'::jsonb, v_now)
+  on conflict (key) do nothing;
+
+  select * into v_row
+  from public.app_meta
+  where key = 'mail_lock'
+  for update;
+
+  v_value := case when jsonb_typeof(v_row.value) = 'object' then v_row.value else '{}'::jsonb end;
+  v_holder_owner := coalesce(v_value ->> 'owner', '');
+  begin
+    v_expires := (v_value ->> 'expires_at')::timestamptz;
+  exception when others then
+    v_expires := null;
+  end;
+
+  if v_holder_owner = ''
+     or v_expires is null
+     or v_expires <= v_now
+     or (coalesce(p_preempt_verification, false) and v_holder_owner like 'verification%') then
+    v_new := jsonb_build_object(
+      'owner', v_owner,
+      'started_at', v_now,
+      'expires_at', v_now + make_interval(mins => v_ttl)
+    );
+    update public.app_meta
+    set value = v_new, updated_at = v_now
+    where key = 'mail_lock';
+    return jsonb_build_object('acquired', true, 'holder', null);
   end if;
 
-  if char_length(v_password) < 8 or char_length(v_password) > 72 then
-    raise exception '初始密码长度需在 8 到 72 位之间';
-  end if;
-  if lower(v_password) in ('123456', '12345678', '123456789', 'password', '11111111', '88888888', '87654321') then
-    raise exception '不能使用常见弱密码，请设置更复杂的密码';
-  end if;
+  return jsonb_build_object('acquired', false, 'holder', v_value);
+end;
+$$;
 
-  select p.name, public.province_region_code(p.code)
-    into v_province_name, v_region_code
-  from public.provinces p
-  where p.id = v_province_id;
-  if not found then
-    raise exception '省份不存在';
-  end if;
-  if v_region_code is null or v_region_code !~ '^[0-9]{2}$' then
-    raise exception '该省份缺少有效的行政区划代码，无法生成用户名';
-  end if;
+create or replace function public.release_mail_lock(p_owner text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_count integer;
+begin
+  delete from public.app_meta
+  where key = 'mail_lock'
+    and (value ->> 'owner') = trim(coalesce(p_owner, ''));
+  get diagnostics v_count = row_count;
+  return v_count > 0;
+end;
+$$;
 
-  v_username := v_region_code;
-  v_email := lower('clerk' || v_username || '@zyp101.github.io');
+create or replace function public.cleanup_subscribe_rate_events(p_days integer default 2)
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_count integer;
+  v_days integer := greatest(1, least(coalesce(p_days, 2), 30));
+begin
+  delete from public.subscribe_rate_events
+  where created_at < now() - make_interval(days => v_days);
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+create or replace function public.detach_inherited_library(p_province_id bigint, p_survey_type_id bigint)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_src_pid bigint;
+  v_src_tid bigint;
+  v_inherited boolean;
+  v_task record;
+  v_new_id bigint;
+  v_map jsonb := '{}'::jsonb;
+  v_count integer := 0;
+begin
+  if not (public.is_admin() or public.is_clerk_for(p_province_id)) then
+    raise exception '无权限操作该省任务库';
+  end if;
 
   if exists (
-    select 1 from public.app_admins
-    where role = 'clerk'
-      and (province_id = v_province_id
-        or lower(email) = v_email
-        or lower(coalesce(username, '')) = lower(v_username))
+    select 1 from public.tasks
+    where province_id = p_province_id and survey_type_id = p_survey_type_id
   ) then
-    raise exception '该省份已存在录入员账号（用户名 %），请勿重复创建', v_username;
+    return jsonb_build_object(
+      'ok', true, 'detached', false, 'reason', 'already_own_tasks', 'id_map', '{}'::jsonb
+    );
   end if;
-  if exists (select 1 from auth.users where lower(email) = v_email) then
-    raise exception '用户名 % 对应的登录账号已存在，请先在 Supabase Authentication 中清理后再创建', v_username;
+
+  select r.source_province_id, r.source_survey_type_id, r.inherited
+    into v_src_pid, v_src_tid, v_inherited
+  from public.resolve_task_library_source(p_province_id, p_survey_type_id) r
+  limit 1;
+
+  if v_src_pid is null or not coalesce(v_inherited, false) then
+    return jsonb_build_object(
+      'ok', true, 'detached', false, 'reason', 'not_inherited', 'id_map', '{}'::jsonb
+    );
   end if;
 
-  insert into auth.users (
-    instance_id, id, aud, role, email, encrypted_password,
-    email_confirmed_at, confirmation_token, recovery_token,
-    email_change_token_new, email_change,
-    raw_app_meta_data, raw_user_meta_data,
-    created_at, updated_at, is_sso_user, is_anonymous
-  )
-  values (
-    '00000000-0000-0000-0000-000000000000', v_user_id, 'authenticated', 'authenticated', v_email,
-    extensions.crypt(v_password, extensions.gen_salt('bf', 10)),
-    v_now, '', '', '', '',
-    jsonb_build_object('provider', 'email', 'providers', jsonb_build_array('email')),
-    jsonb_build_object(
-      'role', 'clerk',
-      'username', v_username,
-      'province_id', v_province_id,
-      'name', '录入员' || v_username,
-      'email_verified', true
-    ),
-    v_now, v_now, false, false
-  );
+  for v_task in
+    select *
+    from public.tasks
+    where province_id = v_src_pid
+      and survey_type_id = v_src_tid
+      and active = true
+    order by sort_order asc, id asc
+  loop
+    insert into public.tasks (
+      province_id, survey_type_id, table_no, name, content, period, table_type, unit,
+      exempt, default_city_md, default_province_md, sort_order, active
+    )
+    values (
+      p_province_id, p_survey_type_id, v_task.table_no, v_task.name, v_task.content,
+      v_task.period, v_task.table_type, v_task.unit, v_task.exempt,
+      v_task.default_city_md, v_task.default_province_md, v_task.sort_order, true
+    )
+    returning id into v_new_id;
+    v_map := v_map || jsonb_build_object(v_task.id::text, v_new_id::text);
+    v_count := v_count + 1;
+  end loop;
 
-  insert into auth.identities (
-    provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at
-  )
-  values (
-    v_user_id::text, v_user_id,
-    jsonb_build_object(
-      'sub', v_user_id::text,
-      'email', v_email,
-      'email_verified', true,
-      'phone_verified', false
-    ),
-    'email', null, v_now, v_now
-  );
-
-  insert into public.app_admins (email, role, username, province_id, password_locked)
-  values (v_email, 'clerk', v_username, v_province_id, false);
+  delete from public.task_inheritance
+  where province_id = p_province_id and survey_type_id = p_survey_type_id;
 
   return jsonb_build_object(
-    'ok', true,
-    'role', 'clerk',
-    'username', v_username,
-    'province_id', v_province_id,
-    'province_code', v_region_code,
-    'province_name', v_province_name
+    'ok', true, 'detached', true, 'copied', v_count, 'id_map', v_map
   );
 end;
 $$;
 
-create or replace function public.admin_reset_clerk_password(p_username text, p_password text)
+create or replace function public.admin_resend_verification_email(p_subscriber_id bigint)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_username text := lower(trim(coalesce(p_username, '')));
-  v_password text := coalesce(p_password, '');
-  v_clerk record;
-  v_user_id uuid;
+  v_row public.subscribers%rowtype;
+  v_province_id bigint;
+  v_last timestamptz;
 begin
   if not public.is_admin() then
-    raise exception '仅管理员可重置录入员密码';
-  end if;
-  if v_username = '' then
-    raise exception '请选择要重置密码的录入员账号';
-  end if;
-  if char_length(v_password) < 8 or char_length(v_password) > 72 then
-    raise exception '新密码长度需在 8 到 72 位之间';
-  end if;
-  if lower(v_password) in ('123456', '12345678', '123456789', 'password', '11111111', '88888888', '87654321') then
-    raise exception '不能使用常见弱密码，请设置更复杂的密码';
+    raise exception '仅管理员可重发验证邮件';
   end if;
 
-  select a.email, a.username, a.province_id, p.name as province_name
-    into v_clerk
-  from public.app_admins a
-  left join public.provinces p on p.id = a.province_id
-  where a.role = 'clerk'
-    and lower(coalesce(a.username, '')) = v_username
-  limit 1;
+  select * into v_row
+  from public.subscribers
+  where id = p_subscriber_id
+  for update;
+
   if not found then
-    raise exception '未找到用户名 % 的录入员账号', v_username;
+    raise exception '订阅记录不存在';
+  end if;
+  if v_row.status <> 'pending' then
+    raise exception '仅待验证订阅可以重发验证邮件';
   end if;
 
-  select u.id into v_user_id
-  from auth.users u
-  where lower(u.email) = lower(v_clerk.email)
-  limit 1;
-  if v_user_id is null then
-    raise exception '录入员 % 对应的登录账号不存在', v_username;
+  v_province_id := coalesce(v_row.pending_province_id, v_row.province_id);
+  if not exists (select 1 from public.provinces where id = v_province_id and active = true)
+     or not exists (select 1 from public.survey_types where id = v_row.survey_type_id and active = true)
+     or not exists (
+       select 1 from public.resolve_task_library_source(v_province_id, v_row.survey_type_id)
+     ) then
+    raise exception '该省份或业务已停用或暂无调查任务，无法重发验证';
   end if;
 
-  update auth.users
-     set encrypted_password = extensions.crypt(v_password, extensions.gen_salt('bf', 10)),
-         updated_at = now()
-   where id = v_user_id;
-
-  update public.app_admins
-     set credentials_changed_at = now(),
-         password_locked = false
-   where role = 'clerk'
-     and lower(coalesce(username, '')) = v_username;
-
-  delete from auth.sessions where user_id = v_user_id;
-
-  return jsonb_build_object(
-    'ok', true,
-    'username', v_clerk.username,
-    'province_id', v_clerk.province_id,
-    'province_name', v_clerk.province_name
+  v_last := greatest(
+    coalesce(v_row.confirm_email_sent_at, 'epoch'::timestamptz),
+    coalesce(v_row.confirm_last_attempt_at, 'epoch'::timestamptz),
+    coalesce(v_row.last_subscribe_at, 'epoch'::timestamptz)
   );
-end;
-$$;
-
-create or replace function public.admin_delete_clerk(p_username text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  v_username text := trim(coalesce(p_username, ''));
-  v_clerk record;
-  v_email text;
-begin
-  if not public.is_admin() then
-    raise exception '仅管理员可删除录入员账号';
-  end if;
-  if v_username = '' then
-    raise exception '请输入要删除的录入员用户名';
+  if v_last > now() - interval '10 minutes' then
+    raise exception '验证邮件刚刚发送过，请 10 分钟后再试';
   end if;
 
-  select a.email, a.username, a.province_id, p.name as province_name
-    into v_clerk
-  from public.app_admins a
-  left join public.provinces p on p.id = a.province_id
-  where a.role = 'clerk'
-    and lower(coalesce(a.username, '')) = lower(v_username)
-  limit 1;
-  if not found then
-    raise exception '未找到用户名 % 的录入员账号', v_username;
-  end if;
-
-  v_email := lower(v_clerk.email);
-  delete from auth.identities
-    where user_id in (select id from auth.users where lower(email) = v_email);
-  delete from auth.users where lower(email) = v_email;
-  delete from public.app_admins where lower(email) = v_email and role = 'clerk';
+  update public.subscribers
+  set confirm_token = gen_random_uuid(),
+      confirm_expires_at = now() + interval '24 hours',
+      confirm_email_sent_at = null,
+      confirm_send_count = 0,
+      confirm_last_attempt_at = null,
+      confirm_last_error = null,
+      last_subscribe_at = now(),
+      updated_at = now()
+  where id = p_subscriber_id;
 
   return jsonb_build_object(
     'ok', true,
-    'username', v_clerk.username,
-    'province_id', v_clerk.province_id,
-    'province_name', v_clerk.province_name
+    'message', '已加入验证邮件重发队列，将在下次验证任务运行时发送'
   );
 end;
 $$;
@@ -1287,11 +1339,11 @@ revoke all on function public.get_my_role() from public;
 revoke all on function public.get_my_scope() from public;
 revoke all on function public.staff_mark_credentials_changed() from public;
 revoke all on function public.admin_list_staff() from public;
--- 以下三个函数为历史遗留实现，现已改用 Edge Function `admin-clerk` 调用 Auth Admin API。
--- 保留定义仅作兼容参考，执行权限已从 public / anon / authenticated 全部撤销，前端不可再直接调用。
-revoke all on function public.admin_create_clerk(bigint, text) from public, anon, authenticated;
-revoke all on function public.admin_reset_clerk_password(text, text) from public, anon, authenticated;
-revoke all on function public.admin_delete_clerk(text) from public, anon, authenticated;
+revoke all on function public.acquire_mail_lock(text, integer, boolean) from public, anon, authenticated;
+revoke all on function public.release_mail_lock(text) from public, anon, authenticated;
+revoke all on function public.cleanup_subscribe_rate_events(integer) from public, anon, authenticated;
+revoke all on function public.detach_inherited_library(bigint, bigint) from public, anon;
+revoke all on function public.admin_resend_verification_email(bigint) from public, anon;
 revoke all on function public.subscribe_task_reminder(text, bigint, text, bigint) from public;
 revoke all on function public.confirm_task_reminder(uuid) from public;
 revoke all on function public.unsubscribe_by_token(uuid) from public;
@@ -1306,7 +1358,11 @@ grant execute on function public.get_my_role() to authenticated;
 grant execute on function public.get_my_scope() to authenticated;
 grant execute on function public.staff_mark_credentials_changed() to authenticated;
 grant execute on function public.admin_list_staff() to authenticated;
--- admin_create_clerk / admin_reset_clerk_password / admin_delete_clerk 已停用：由 Edge Function admin-clerk 统一处理
+grant execute on function public.acquire_mail_lock(text, integer, boolean) to service_role;
+grant execute on function public.release_mail_lock(text) to service_role;
+grant execute on function public.cleanup_subscribe_rate_events(integer) to service_role;
+grant execute on function public.detach_inherited_library(bigint, bigint) to authenticated;
+grant execute on function public.admin_resend_verification_email(bigint) to authenticated;
 grant execute on function public.subscribe_task_reminder(text, bigint, text, bigint) to anon, authenticated;
 grant execute on function public.confirm_task_reminder(uuid) to anon, authenticated;
 grant execute on function public.unsubscribe_by_token(uuid) to anon, authenticated;
@@ -1350,6 +1406,11 @@ insert into public.provinces (id, name, code, active, sort_order) values
   (32, '新疆维吾尔自治区', 'XJ', true, 31),
   (33, '新疆生产建设兵团', 'BT', true, 32)
 on conflict do nothing;
+
+update public.provinces
+set region_code = public.province_region_code(code)
+where (region_code is null or trim(region_code) = '')
+  and public.province_region_code(code) is not null;
 
 insert into public.survey_types (id, name, code, active, sort_order) values
   (1, '农业调查', 'NY', true, 1),

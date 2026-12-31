@@ -110,26 +110,28 @@ def acquire_lock(
     *,
     preempt_verification: bool = False,
 ) -> tuple[bool, dict | None]:
-    """尝试获取发信互斥锁；preempt_verification=True 时提醒任务可抢占验证任务的锁。"""
-    current = peek_fresh_lock(sb)
-    if current:
-        current_owner = str(current.get("owner") or "")
-        if not (preempt_verification and current_owner.startswith("verification")):
-            return False, current
-    now = _now()
-    _set_meta(
-        sb,
-        LOCK_KEY,
+    """通过数据库行锁原子获取发信互斥锁，避免两个工作流同时抢占。"""
+    result = sb.rpc(
+        "acquire_mail_lock",
         {
-            "owner": owner,
-            "started_at": now.isoformat(),
-            "expires_at": (now + timedelta(minutes=max(1, int(ttl_minutes)))).isoformat(),
+            "p_owner": owner,
+            "p_ttl_minutes": max(1, int(ttl_minutes)),
+            "p_preempt_verification": bool(preempt_verification),
         },
     )
-    return True, None
+    if not isinstance(result, dict):
+        raise RuntimeError("acquire_mail_lock 返回格式异常")
+    return bool(result.get("acquired")), result.get("holder")
 
 
 def release_lock(sb, owner: str) -> None:
-    current = peek_fresh_lock(sb)
-    if current and str(current.get("owner") or "") == owner:
-        _delete_meta(sb, LOCK_KEY)
+    sb.rpc("release_mail_lock", {"p_owner": owner})
+
+
+def cleanup_rate_events(sb, days: int = 2) -> int:
+    """清理过期的订阅频率限制事件，返回删除条数。"""
+    result = sb.rpc("cleanup_subscribe_rate_events", {"p_days": max(1, int(days))})
+    try:
+        return int(result or 0)
+    except (TypeError, ValueError):
+        return 0

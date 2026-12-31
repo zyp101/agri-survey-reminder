@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 import time
+import uuid
 from datetime import date, datetime, timezone
 from urllib.parse import quote
 
@@ -12,7 +13,7 @@ import requests
 
 from .config import get_env, load_env, require_env
 from . import mailstate
-from .mailer import RateLimitError, RecipientError, create_mailer
+from .mailer import FatalMailError, RateLimitError, RecipientError, create_mailer
 from .render import render_email
 from .supabase_client import SupabaseClient
 from .tasks import build_task_views, choose_email_kind, sort_candidates, split_views
@@ -125,6 +126,8 @@ def run(
             "skipped_due_to_stop": False,
             "skipped_locked": False,
             "verification_sent_today": 0,
+            "fatal_error": False,
+            "fatal_reason": "",
             "batch_size": batch_size,
             "batch_interval_seconds": batch_interval,
         }
@@ -154,8 +157,9 @@ def run(
                 _ping_healthcheck(summary, verbose=verbose)
                 return summary
 
+        lock_owner = f"reminder-{uuid.uuid4().hex[:12]}"
         locked, holder = mailstate.acquire_lock(
-            sb, "reminder", ttl_minutes=120, preempt_verification=True
+            sb, lock_owner, ttl_minutes=190, preempt_verification=True
         )
         if not locked:
             summary = _skipped_summary(
@@ -181,7 +185,7 @@ def run(
         for task in tasks:
             pid = int(task.get("province_id") or 0)
             tid = int(task.get("survey_type_id") or 0)
-            if pid and tid:
+            if pid and tid and pid in province_by_id and tid in survey_by_id:
                 tasks_by_pair.setdefault((pid, tid), []).append(task)
         inheritance_by_pair = {
             (int(row["province_id"]), int(row["survey_type_id"])): (
@@ -252,6 +256,8 @@ def run(
         state_failed_count = 0
         rate_limited = False
         rate_limit_reason = ""
+        fatal_error = False
+        fatal_reason = ""
         stopped_at = len(selected)
 
         for idx, cand in enumerate(selected):
@@ -302,7 +308,7 @@ def run(
                     print(f"❌ 发送前占位写入日志失败，跳过 {email}: {exc}", file=sys.stderr)
                     continue
 
-            current_rate_limited = False
+            current_stop = False
             try:
                 assert mailer is not None
                 message_id = mailer.send(
@@ -334,13 +340,23 @@ def run(
                 rate_limited = True
                 rate_limit_reason = str(exc)[:500]
                 stopped_at = idx + 1
-                current_rate_limited = True
+                current_stop = True
                 print(f"🛑 触发邮件服务限流，立即停止今日剩余发送 {email}: {exc}", file=sys.stderr)
                 try:
                     mailstate.set_daily_stop(sb, today_str, rate_limit_reason, "reminder")
                 except Exception as stop_exc:  # noqa: BLE001
                     state_failed_count += 1
                     print(f"⚠️ 写入今日限流停止标记失败：{stop_exc}", file=sys.stderr)
+            except FatalMailError as exc:
+                # 发信通道本身不可用（认证失败、连接断开等）：立即停止整轮，不累计订阅者失败次数。
+                failed_count += 1
+                log_row["status"] = "failed"
+                log_row["error"] = str(exc)[:1000]
+                fatal_error = True
+                fatal_reason = str(exc)[:500]
+                stopped_at = idx + 1
+                current_stop = True
+                print(f"🛑 邮件通道致命错误，立即停止本轮发送 {email}: {exc}", file=sys.stderr)
             except Exception as exc:  # noqa: BLE001 - 单封失败不能中断整批
                 failed_count += 1
                 log_row["status"] = "failed"
@@ -369,7 +385,7 @@ def run(
                     log_failed_count += 1
                     print(f"❌ 写入发送日志失败 {email}: {exc}", file=sys.stderr)
 
-            if current_rate_limited:
+            if current_stop:
                 break
 
             if (
@@ -391,7 +407,8 @@ def run(
                     )
                 time.sleep(batch_interval)
 
-        remaining_after_stop = max(0, len(selected) - stopped_at) if rate_limited else 0
+        aborted = rate_limited or fatal_error
+        remaining_after_stop = max(0, len(selected) - stopped_at) if aborted else 0
         deferred_total = len(deferred) + remaining_after_stop
         summary = {
             "date": today_str,
@@ -410,6 +427,8 @@ def run(
             "skipped_due_to_stop": False,
             "skipped_locked": False,
             "verification_sent_today": verification_sent_today,
+            "fatal_error": fatal_error,
+            "fatal_reason": fatal_reason,
             "batch_size": batch_size,
             "batch_interval_seconds": batch_interval,
         }
@@ -441,7 +460,7 @@ def run(
                 pass
         if lock_acquired:
             try:
-                mailstate.release_lock(sb, "reminder")
+                mailstate.release_lock(sb, lock_owner)
             except Exception:  # noqa: BLE001
                 pass
 

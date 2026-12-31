@@ -1,9 +1,10 @@
 import os
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from agri_reminder.mailer import (
+    FatalMailError,
     MailError,
     QQSMTPMailer,
     RateLimitError,
@@ -24,6 +25,11 @@ class MailerClassificationTests(unittest.TestCase):
         ):
             with self.subTest(message=message):
                 self.assertIsInstance(classify_smtp_error(550, message), RateLimitError)
+
+    def test_auth_errors_are_fatal(self):
+        for code in (530, 535):
+            with self.subTest(code=code):
+                self.assertIsInstance(classify_smtp_error(code, "Authentication failed"), FatalMailError)
 
     def test_invalid_recipient_is_permanent(self):
         for message in ("Invalid User", "user not found", "mailbox not found", "收件人不存在"):
@@ -109,6 +115,8 @@ class _FakeSupabase:
         self.patches = []
         self.upserts = []
         self.deletes = []
+        self.lock = None
+        self.rpc_calls = []
 
     def select(self, table, columns, params=None, paginate=True):
         return []
@@ -121,6 +129,33 @@ class _FakeSupabase:
 
     def delete(self, table, params):
         self.deletes.append((table, params))
+
+    def rpc(self, name, payload=None):
+        payload = dict(payload or {})
+        self.rpc_calls.append((name, payload))
+        now = datetime.now(timezone.utc)
+        if name == "acquire_mail_lock":
+            owner = payload.get("p_owner")
+            preempt = bool(payload.get("p_preempt_verification"))
+            current = self.lock
+            if current is not None:
+                expires = datetime.fromisoformat(current["expires_at"])
+                if expires > now and not (preempt and current["owner"].startswith("verification")):
+                    return {"acquired": False, "holder": current}
+            ttl = max(1, int(payload.get("p_ttl_minutes") or 120))
+            self.lock = {
+                "owner": owner,
+                "started_at": now.isoformat(),
+                "expires_at": (now + timedelta(minutes=ttl)).isoformat(),
+            }
+            return {"acquired": True, "holder": None}
+        if name == "release_mail_lock":
+            if self.lock and self.lock.get("owner") == payload.get("p_owner"):
+                self.lock = None
+            return True
+        if name == "cleanup_subscribe_rate_events":
+            return 0
+        return None
 
     def send_log_upserts(self):
         return [row[1][0] for row in self.upserts if row[0] == "send_log"]
@@ -228,6 +263,34 @@ class ReminderPacingTests(unittest.TestCase):
         self.assertEqual(sb.patches, [])
         self.assertEqual(heartbeats[0]["rate_limited"], True)
 
+    def test_fatal_error_stops_immediately_without_patching_subscribers(self):
+        class FakeMailer:
+            def __init__(self):
+                self.calls = 0
+
+            def send(self, **kwargs):
+                self.calls += 1
+                raise FatalMailError("SMTP 认证失败（535 Authentication failed）", 535)
+
+            def close(self):
+                pass
+
+        mailer = FakeMailer()
+        summary, sb, heartbeats, sleeps = self._run(mailer)
+
+        self.assertEqual(mailer.calls, 1)
+        self.assertEqual(summary["sent"], 0)
+        self.assertEqual(summary["failed"], 1)
+        self.assertTrue(summary["fatal_error"])
+        self.assertIn("535", summary["fatal_reason"])
+        self.assertFalse(summary["rate_limited"])
+        self.assertEqual(summary["deferred"], 2)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(sb.patches, [])
+        logged = sb.send_log_upserts()
+        self.assertEqual([row["status"] for row in logged], ["sending", "failed"])
+        self.assertTrue(heartbeats[0]["fatal_error"])
+
     def test_batches_sleep_between_batches(self):
         class FakeMailer:
             def __init__(self):
@@ -308,6 +371,30 @@ class BrevoAndVerificationTests(unittest.TestCase):
         self.assertEqual(post.call_count, 1)
         sleep.assert_not_called()
 
+    def test_brevo_auth_error_is_fatal_without_retry(self):
+        from agri_reminder.brevo import BrevoClient
+
+        class FakeResponse:
+            status_code = 401
+            text = "unauthorized"
+            headers = {}
+
+            def json(self):
+                return {}
+
+        with patch("agri_reminder.brevo.requests.post", return_value=FakeResponse()) as post, patch(
+            "agri_reminder.brevo.time.sleep"
+        ) as sleep:
+            client = BrevoClient(api_key="test-key", sender_email="sender@example.com")
+            with self.assertRaises(FatalMailError):
+                client.send(
+                    to_email="reader@example.com",
+                    subject="测试",
+                    html_content="<p>测试</p>",
+                )
+        self.assertEqual(post.call_count, 1)
+        sleep.assert_not_called()
+
     def test_verification_email_contains_confirm_link(self):
         from agri_reminder.render import render_verification_email
 
@@ -345,6 +432,36 @@ class BrevoAndVerificationTests(unittest.TestCase):
                 key = (params or {}).get("key", "").replace("eq.", "")
                 self.tables.pop((table, key), None)
 
+            def rpc(self, name, payload=None):
+                payload = dict(payload or {})
+                now = datetime.now(timezone.utc)
+                if name == "acquire_mail_lock":
+                    current = (self.tables.get(("app_meta", "mail_lock")) or {}).get("value") or {}
+                    holder = current.get("owner") or ""
+                    try:
+                        expires = datetime.fromisoformat(str(current.get("expires_at") or ""))
+                    except ValueError:
+                        expires = None
+                    preempt = bool(payload.get("p_preempt_verification"))
+                    if holder and expires and expires > now and not (preempt and holder.startswith("verification")):
+                        return {"acquired": False, "holder": current}
+                    ttl = max(1, int(payload.get("p_ttl_minutes") or 120))
+                    value = {
+                        "owner": payload.get("p_owner"),
+                        "started_at": now.isoformat(),
+                        "expires_at": (now + timedelta(minutes=ttl)).isoformat(),
+                    }
+                    self.tables[("app_meta", "mail_lock")] = {"key": "mail_lock", "value": value}
+                    return {"acquired": True, "holder": None}
+                if name == "release_mail_lock":
+                    row = self.tables.get(("app_meta", "mail_lock")) or {}
+                    if (row.get("value") or {}).get("owner") == payload.get("p_owner"):
+                        self.tables.pop(("app_meta", "mail_lock"), None)
+                    return True
+                if name == "cleanup_subscribe_rate_events":
+                    return 0
+                return None
+
         sb = MemorySupabase()
         self.assertIsNone(mailstate.get_daily_stop(sb, "2026-12-31"))
         mailstate.set_daily_stop(sb, "2026-12-31", "550 IP frequency limited", "reminder")
@@ -368,6 +485,7 @@ class BrevoAndVerificationTests(unittest.TestCase):
         self.assertTrue(ok3)
         mailstate.release_lock(sb, "reminder")
         self.assertIsNone(mailstate.peek_fresh_lock(sb))
+        self.assertEqual(mailstate.cleanup_rate_events(sb), 0)
 
 
 if __name__ == "__main__":

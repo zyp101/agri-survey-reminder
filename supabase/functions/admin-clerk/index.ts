@@ -131,7 +131,7 @@ async function getClerkByUsername(username: string): Promise<any | null> {
 
 async function getProvince(provinceId: number): Promise<any | null> {
   const resp = await fetch(
-    `${SUPABASE_URL}/rest/v1/provinces?select=id,name,code&id=eq.${provinceId}&limit=1`,
+    `${SUPABASE_URL}/rest/v1/provinces?select=id,name,code,region_code&id=eq.${provinceId}&limit=1`,
     { headers: serviceHeaders() },
   );
   if (!resp.ok) throw new Error("读取省份信息失败");
@@ -139,20 +139,9 @@ async function getProvince(provinceId: number): Promise<any | null> {
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
 
-const PROVINCE_REGION_CODES: Record<string, string> = {
-  AH: "34", BJ: "11", TJ: "12", HE: "13", SX: "14", NM: "15",
-  LN: "21", JL: "22", HL: "23", SH: "31", JS: "32", ZJ: "33",
-  FJ: "35", JX: "36", SD: "37", HA: "41", HB: "42", HN: "43",
-  GD: "44", GX: "45", HI: "46", CQ: "50", SC: "51", GZ: "52",
-  YN: "53", XZ: "54", SN: "61", GS: "62", QH: "63", NX: "64",
-  XJ: "65", BT: "66",
-};
-
 function regionCode(province: any): string {
-  const code = String(province?.code || "").trim().toUpperCase();
-  if (PROVINCE_REGION_CODES[code]) return PROVINCE_REGION_CODES[code];
-  if (/^\d{2,}/.test(code)) return code.slice(0, 2);
-  return "";
+  const raw = String(province?.region_code ?? "").trim();
+  return /^\d{2}$/.test(raw) ? raw : "";
 }
 
 async function handleCreate(body: any): Promise<Response> {
@@ -264,7 +253,7 @@ async function handleReset(body: any): Promise<Response> {
     return fail(errorMessage(updateData, "重置密码失败"));
   }
 
-  const now = new Date().toISOString();
+  const now = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
   const markResp = await fetch(
     `${SUPABASE_URL}/rest/v1/app_admins?role=eq.clerk&username=eq.${encodeURIComponent(username)}`,
     {

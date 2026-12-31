@@ -6,7 +6,9 @@
 - 读取 app_meta.last_reminder_run，判断是否超过 22 小时未运行、是否有发送失败、限流中止或达到每日上限产生延后；
 - 读取 app_meta.last_verification_run 并检查待验证订阅积压，覆盖新订阅验证邮件链路；
 - 异常时只给 app_admins 中 role=admin 的账号发送邮件，并按“日期 + 异常原因”去重，避免重复轰炸；
-- 遵守 app_meta 中的当日限流停止标记（mail_daily_stop），当天已限流则不再发告警邮件。
+- 告警优先使用 QQ SMTP；当天已触发 app_meta.mail_daily_stop 时改用 Brevo 备用通道；
+- QQ SMTP 在告警时遇到限流或致命错误，会自动切换 Brevo 重试同一管理员并继续发送；
+- 没有 Brevo 备用配置且当天已限流时，不再发送告警并返回退出码 2。
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from datetime import datetime, timezone
 
 from . import mailstate
 from .config import SHANGHAI_TZ, get_env, load_env, require_env
-from .mailer import RateLimitError, create_mailer
+from .mailer import FatalMailError, RateLimitError, create_mailer
 from .supabase_client import SupabaseClient
 
 BEIJING = SHANGHAI_TZ
@@ -61,6 +63,9 @@ def evaluate_heartbeat_details(
     if value.get("rate_limited"):
         extra = f"（{value.get('stopped_reason')}）" if value.get("stopped_reason") else ""
         findings.append(("rate_limited", f"上次提醒因邮箱限流提前停止{extra}。"))
+    if value.get("fatal_error"):
+        extra = f"（{value.get('fatal_reason')}）" if value.get("fatal_reason") else ""
+        findings.append(("fatal_error", f"上次提醒因邮件通道致命错误中止{extra}。"))
     if int(value.get("failed") or 0) > 0:
         findings.append(("send_failed", f"上次提醒有 {int(value.get('failed') or 0)} 封邮件发送失败。"))
     if int(value.get("log_failed") or 0) > 0:
@@ -68,7 +73,12 @@ def evaluate_heartbeat_details(
     if int(value.get("state_failed") or 0) > 0:
         findings.append(("state_failed", f"上次提醒有 {int(value.get('state_failed') or 0)} 次订阅状态更新失败。"))
     if int(value.get("deferred") or 0) > 0:
-        reason = "因邮箱限流提前停止" if value.get("rate_limited") else "达到每日上限"
+        if value.get("rate_limited"):
+            reason = "因邮箱限流提前停止"
+        elif value.get("fatal_error"):
+            reason = "因邮件通道致命错误中止"
+        else:
+            reason = "达到每日上限"
         findings.append(("deferred", f"上次提醒{reason}，仍有 {int(value.get('deferred') or 0)} 封延后未发。"))
     return findings
 
@@ -100,6 +110,9 @@ def evaluate_verification_details(
     if value.get("rate_limited"):
         extra = f"（{value.get('stopped_reason')}）" if value.get("stopped_reason") else ""
         findings.append(("verification_rate_limited", f"上次验证邮件因邮箱限流提前停止{extra}。"))
+    if value.get("fatal_error"):
+        extra = f"（{value.get('fatal_reason')}）" if value.get("fatal_reason") else ""
+        findings.append(("verification_fatal_error", f"上次验证邮件因邮件通道致命错误中止{extra}。"))
     if int(value.get("failed") or 0) > 0:
         findings.append(("verification_send_failed", f"上次验证邮件有 {int(value.get('failed') or 0)} 封发送失败。"))
     if int(value.get("state_failed") or 0) > 0:
@@ -192,6 +205,26 @@ def _alert_email(reasons: list[str], row: dict | None, now_utc: datetime, verifi
     return subject, html_content, text
 
 
+def _make_fallback_mailer():
+    """创建 Brevo 备用告警通道；未配置或初始化失败时返回 None。"""
+    try:
+        if not (get_env("BREVO_API_KEY") or "").strip() or not (get_env("BREVO_SENDER_EMAIL") or "").strip():
+            return None
+        from .brevo import BrevoClient
+
+        return BrevoClient()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _close_mailer(mailer) -> None:
+    if mailer is not None and hasattr(mailer, "close"):
+        try:
+            mailer.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="监控提醒任务心跳并通知管理员")
     parser.add_argument("--dry-run", action="store_true", help="只检查并输出异常原因，不发邮件、不写去重记录")
@@ -223,6 +256,11 @@ def main(argv: list[str] | None = None) -> int:
         verify_max_attempts = 5
 
     sb = SupabaseClient(require_env("SUPABASE_URL"), require_env("SUPABASE_SERVICE_ROLE_KEY"))
+    if not args.dry_run:
+        try:
+            mailstate.cleanup_rate_events(sb)
+        except Exception as exc:  # noqa: BLE001
+            print(f"⚠️ 清理订阅频率限制事件失败：{exc}", file=sys.stderr)
     meta_rows = sb.select(
         "app_meta",
         "key,value,updated_at",
@@ -273,9 +311,32 @@ def main(argv: list[str] | None = None) -> int:
         stop = mailstate.get_daily_stop(sb, date_str)
     except Exception:  # noqa: BLE001
         stop = None
+    provider = (get_env("EMAIL_PROVIDER") or "qq_smtp").strip().lower()
+    switched_to_fallback = False
     if stop:
-        print(json.dumps({"ok": True, "skipped": "mail_daily_stop", "reason": stop.get("reason")}, ensure_ascii=False))
-        return 0
+        fallback = _make_fallback_mailer()
+        if fallback is None:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "error": "mail_daily_stop 已触发，且未配置 Brevo 备用告警通道",
+                        "reason": stop.get("reason"),
+                        "provider": provider,
+                        "switched_to_fallback": False,
+                    },
+                    ensure_ascii=False,
+                ),
+                file=sys.stderr,
+            )
+            return 2
+        primary_mailer = None
+        mailer = fallback
+        provider = "brevo"
+        switched_to_fallback = True
+    else:
+        primary_mailer = create_mailer()
+        mailer = primary_mailer
     reason_key = reason_key_from_findings(findings)
     prev_rows = sb.select(
         "app_meta",
@@ -295,32 +356,66 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     subject, html_content, text = _alert_email(reasons, row, now_utc, verification_row)
-    mailer = create_mailer()
     sent = 0
     failed = 0
+    fallback_mailer = mailer if switched_to_fallback else None
     try:
         for email in emails:
             try:
                 mailer.send(to_email=email, subject=subject, html_content=html_content, text_content=text)
                 sent += 1
-            except RateLimitError as exc:
+                continue
+            except (RateLimitError, FatalMailError) as exc:
+                if isinstance(exc, RateLimitError):
+                    try:
+                        mailstate.set_daily_stop(sb, date_str, str(exc)[:500], "monitor")
+                    except Exception:  # noqa: BLE001
+                        pass
+                if not switched_to_fallback:
+                    if fallback_mailer is None:
+                        fallback_mailer = _make_fallback_mailer()
+                    if fallback_mailer is not None:
+                        switched_to_fallback = True
+                        provider = "brevo"
+                        _close_mailer(mailer)
+                        mailer = fallback_mailer
+                        try:
+                            mailer.send(
+                                to_email=email,
+                                subject=subject,
+                                html_content=html_content,
+                                text_content=text,
+                            )
+                            sent += 1
+                            print(
+                                f"⚠️ QQ 告警通道异常，已切换 Brevo 备用通道重试成功 {email}: {exc}",
+                                file=sys.stderr,
+                            )
+                            continue
+                        except Exception as retry_exc:  # noqa: BLE001
+                            failed += 1
+                            print(f"❌ Brevo 备用告警发送失败 {email}: {retry_exc}", file=sys.stderr)
+                            if isinstance(retry_exc, (RateLimitError, FatalMailError)):
+                                break
+                            continue
                 failed += 1
-                print(f"🛑 告警邮件触发限流，停止继续发送 {email}: {exc}", file=sys.stderr)
-                try:
-                    mailstate.set_daily_stop(sb, date_str, str(exc)[:500], "monitor")
-                except Exception:  # noqa: BLE001
-                    pass
+                print(f"🛑 告警邮件触发致命错误或限流，停止继续发送 {email}: {exc}", file=sys.stderr)
                 break
             except Exception as exc:  # noqa: BLE001
                 failed += 1
                 print(f"❌ 告警邮件发送失败 {email}: {exc}", file=sys.stderr)
     finally:
-        if hasattr(mailer, "close"):
-            try:
-                mailer.close()
-            except Exception:  # noqa: BLE001
-                pass
+        _close_mailer(primary_mailer) if not switched_to_fallback else None
+        _close_mailer(mailer)
 
+    result = {
+        "ok": failed == 0,
+        "sent": sent,
+        "failed": failed,
+        "reasons": reasons,
+        "provider": provider,
+        "switched_to_fallback": switched_to_fallback,
+    }
     if failed == 0:
         sb.upsert(
             "app_meta",
@@ -332,11 +427,13 @@ def main(argv: list[str] | None = None) -> int:
                     "reasons": reasons,
                     "sent": sent,
                     "checked_at": now_utc.isoformat(),
+                    "provider": provider,
+                    "switched_to_fallback": switched_to_fallback,
                 },
             }],
             "key",
         )
-    print(json.dumps({"ok": failed == 0, "sent": sent, "failed": failed, "reasons": reasons}, ensure_ascii=False))
+    print(json.dumps(result, ensure_ascii=False))
     return 0 if failed == 0 else 1
 
 

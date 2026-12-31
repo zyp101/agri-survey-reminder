@@ -30,6 +30,14 @@ class RecipientError(MailError):
         self.permanent = permanent
 
 
+class FatalMailError(MailError):
+    """发信通道本身不可用（认证失败、连接中断等），继续重试没有意义。"""
+
+    def __init__(self, message: str, code: int | None = None):
+        super().__init__(message)
+        self.code = code
+
+
 _RATE_TOKENS = (
     "frequency limited",
     "sender frequency",
@@ -78,6 +86,8 @@ def classify_smtp_error(code: int, message) -> MailError:
     """把 SMTP 错误分成限流、永久无效收件箱和普通发送错误。"""
     raw = _smtp_text(code, message)
     text = raw.lower()
+    if code in (530, 535):
+        return FatalMailError(f"SMTP 认证或账号被拒绝（{raw}）", code)
     if code in (421, 429) or any(tok in text for tok in _RATE_TOKENS):
         return RateLimitError(f"邮件服务限流或拒绝群发（{raw}）", code)
     permanent = code in (550, 551, 552, 553, 554) and any(
@@ -208,19 +218,27 @@ class QQSMTPMailer:
             raise classified or MailError(f"收件邮箱被拒绝：{exc}") from exc
         except smtplib.SMTPAuthenticationError as exc:
             self.close()
-            raise MailError(f"SMTP 认证失败（{_smtp_text(exc.smtp_code, exc.smtp_error)}）") from exc
+            raise FatalMailError(
+                f"SMTP 认证失败（{_smtp_text(exc.smtp_code, exc.smtp_error)}）", exc.smtp_code
+            ) from exc
         except smtplib.SMTPDataError as exc:
             self.close()
             raise classify_smtp_error(exc.smtp_code, exc.smtp_error) from exc
         except smtplib.SMTPResponseException as exc:
             self.close()
             raise classify_smtp_error(exc.smtp_code, exc.smtp_error) from exc
+        except smtplib.SMTPConnectError as exc:
+            self.close()
+            raise FatalMailError(f"SMTP 连接失败：{exc}") from exc
+        except smtplib.SMTPServerDisconnected as exc:
+            self.close()
+            raise FatalMailError(f"SMTP 连接已断开：{exc}") from exc
         except smtplib.SMTPException as exc:
             self.close()
-            raise MailError(f"QQ SMTP 发送失败：{exc}") from exc
+            raise FatalMailError(f"QQ SMTP 发送失败：{exc}") from exc
         except Exception as exc:  # noqa: BLE001
             self.close()
-            raise MailError(f"QQ SMTP 网络错误：{exc}") from exc
+            raise FatalMailError(f"QQ SMTP 网络错误：{exc}") from exc
 
 
 def create_mailer():
