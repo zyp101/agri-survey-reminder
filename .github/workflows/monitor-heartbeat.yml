@@ -1,11 +1,11 @@
 name: Reminder Heartbeat Monitor
 
 on:
-  # 优先由 cron-job.org 调用 workflow_dispatch；下面 GitHub 定时每 30 分钟兜底，
-  # 缩短验证任务下午停摆时告警的等待时间（GitHub schedule 可能延迟）。
+  # 主触发源：cron-job.org 每 30 分钟（北京时间每小时 00 分、30 分）调用 workflow_dispatch；
+  # 下面 GitHub 定时每小时 45 分运行一次仅作兜底（GitHub schedule 可能延迟），避免与主触发重复排队。
   workflow_dispatch:
   schedule:
-    - cron: "15,45 * * * *"
+    - cron: "45 * * * *"
 
 permissions:
   contents: read
@@ -45,6 +45,8 @@ jobs:
           BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
           PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
           MONITOR_STALE_HOURS: "22"
+          MONITOR_DAILY_ALERT_AFTER: "09:30"
+          MONITOR_PRE_ALERT_GRACE_HOURS: "4"
           MONITOR_VERIFICATION_STALE_MINUTES: "30"
           MONITOR_VERIFICATION_BACKLOG_MINUTES: "15"
           VERIFY_MAX_ATTEMPTS: "5"
