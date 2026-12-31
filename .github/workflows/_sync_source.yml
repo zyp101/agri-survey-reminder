@@ -1,0 +1,27 @@
+name: Sync source update
+
+on:
+  push:
+    paths:
+      - .github/workflows/_sync_source.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and apply update
+        run: |
+          set -e
+          curl -fsSL "https://raw.githubusercontent.com/zyp101/zyp101.github.io/main/_sync/source_update.zip" -o /tmp/source_update.zip
+          unzip -o /tmp/source_update.zip -d .
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md supabase/init_current.sql supabase/functions/admin-clerk/index.ts web/admin.html docs/admin.html
+          if git diff --cached --quiet; then echo "No changes"; else git commit -m "chore: sync Edge Function and admin updates"; git push; fi
