@@ -22,7 +22,7 @@
 - 每封提醒邮件底部都带“取消订阅”链接，同时附带 `List-Unsubscribe` 邮件头；打开页面并点击“确认取消订阅”后仅退订该业务，页面提示“已取消该业务订阅，其他业务订阅仍保留”；
 - 只向 `status=active` 且已提交订阅的有效订阅者发信；明确无效的收件邮箱（如 550 Invalid User / User not found / Mailbox not found）第一次即标记为 `bounced` 停止重试，其他可恢复的收件人错误连续失败 5 次后标记为 `bounced`；
 - 发送失败/达到上限延后/触发限流/被发信锁跳过时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；验证任务可选配置 `HEALTHCHECK_VERIFY_PING_URL` 单独上报心跳；
-- 项目自带心跳监控：GitHub Actions 每 30 分钟兜底运行一次（并保留 cron-job.org 每天 09:30、12:30 外部触发），检查提醒与验证邮件是否正常完成（验证心跳超过 30 分钟未更新、待验证积压超过 15 分钟视为异常），异常时优先通过 QQ 邮箱通知管理员；若当天已有 QQ 发信限流停止标记或 QQ 告警本身失败/被限流，则自动切换 Brevo 向同一管理员重试，避免继续触发 QQ 限流；
+- 项目自带心跳监控：cron-job.org 每 30 分钟触发一次（北京时间每小时 00 分、30 分），GitHub Actions 每小时 45 分兜底运行一次，检查提醒与验证邮件是否正常完成（验证心跳超过 30 分钟未更新、待验证积压超过 15 分钟视为异常；提醒心跳超过 22 小时未更新，但北京时间 09:30 前 22~26 小时的隔夜时长不误报，超过 26 小时或 09:30 后仍超 22 小时才告警），异常时优先通过 QQ 邮箱通知管理员；若当天已有 QQ 发信限流停止标记或 QQ 告警本身失败/被限流，则自动切换 Brevo 向同一管理员重试，避免继续触发 QQ 限流；
 - 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），每个省份一个账号，初始密码由管理员创建账号时设置，管理员也可在后台重置录入员密码；录入员只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；- 管理员可在“账号管理”中按省份创建录入员账号（前端调用 Supabase Edge Function `admin-clerk`，由函数携带服务端密钥调用 Auth Admin API 创建/重置/删除登录用户并同步 `app_admins`，不再通过数据库函数直接写 `auth.users` / `auth.identities`）；
 
 ## 目录结构
@@ -179,11 +179,11 @@ py -3 -m agri_reminder.monitor --dry-run
 
 - 提醒主任务保留 `workflow_dispatch`（手动/外部触发），GitHub schedule 每日 **07:30、09:00（北京时间）** 仅作兜底；cron-job.org 在 07:00 触发一次；因实测本仓库 GitHub schedule 经常延迟或长时间不触发，若需要真正的 07:30/09:00 补发，请在 cron-job.org 增设对应触发任务；
 - 验证邮件工作流由 cron-job.org 每 5 分钟触发 `verify-mailer.yml/dispatches`，处理待验证订阅（已验证重试次数未达上限、不在冷却期、未过期的记录）；GitHub schedule 每 5 分钟仅作兜底且不可靠；工作流超时 30 分钟，足以容纳验证邮件每批 15 封、间隔 180 秒的节奏；
-- 监控工作流额外保留 GitHub schedule 作为兜底（每 30 分钟一次），与 cron-job.org 的 09:30、12:30 触发互补，重复检查是幂等的；
+- 监控工作流由 cron-job.org 每 30 分钟调用一次；GitHub schedule 每小时 45 分仅作兜底（重复检查是幂等的），避免与主触发重复排队；
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
 - 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
-- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 每 30 分钟由 GitHub schedule 兜底运行，并保留 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败/被发信锁跳过、触发限流或达到每日上限产生延后，会自动通过 QQ 邮箱向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。另配置 Healthchecks.io 外部心跳监控：提醒工作流每天运行成功会 ping 一次，超过 4 小时宽限期未收到 ping 自动邮件告警管理员；内部监控与 Healthchecks 外部监控互为补充。展示页任务库缓存采用 1 分钟有效期 + 后台静默刷新，刷新失败保留旧数据并自动重试。
+- 项目自带自动监控：cron-job.org 每 30 分钟（北京时间每小时 00、30 分）调用 `monitor-heartbeat.yml/dispatches`，GitHub schedule 每小时 45 分兜底运行 `python -m agri_reminder.monitor`，读取心跳；若从未运行、超过 22 小时未更新（北京时间 09:30 前仅当超过 26 小时才告警，避免在当天 07:00 提醒尚未运行前误报）、上次有发送失败/日志失败/状态更新失败/被发信锁跳过、触发限流或达到每日上限产生延后，会自动通过 QQ 邮箱向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。另配置 Healthchecks.io 外部心跳监控：提醒工作流每天运行成功会 ping 一次，超过 4 小时宽限期未收到 ping 自动邮件告警管理员；内部监控与 Healthchecks 外部监控互为补充。展示页任务库缓存采用 1 分钟有效期 + 后台静默刷新，刷新失败保留旧数据并自动重试。
 - 提醒工作流超时设为 180 分钟，以容纳默认“每批 15 封、批次间隔 180 秒”的发送节奏；如果调大间隔或批量，请同步确认超时时间足够。
 
 在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建以下任务（时区均选 Asia/Shanghai）：
@@ -192,9 +192,9 @@ py -3 -m agri_reminder.monitor --dry-run
   `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/daily-reminder.yml/dispatches`
 - 验证邮件检查：每 5 分钟，调用
   `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/verify-mailer.yml/dispatches`
-- 心跳监控（首次检查）：每天 09:30，调用
+- 心跳监控：每 30 分钟（每小时 00 分、30 分，北京时间），调用
   `https://api.github.com/repos/zyp101/agri-survey-reminder/actions/workflows/monitor-heartbeat.yml/dispatches`
-- 心跳监控（补充检查）：每天 12:30，调用同一个 `monitor-heartbeat.yml/dispatches`
+  （原每天 09:30 的任务已改为每 30 分钟；原 12:30 的重复任务已停用，GitHub schedule 每小时 45 分仅作兜底）
 - 可选补发：每天 07:30、09:00 调用同一个 `daily-reminder.yml/dispatches`（任务内部会跳过已发送用户，重复触发幂等）
 
 所有任务统一配置：
@@ -217,7 +217,7 @@ Token 权限要求：
 说明：
 
 - 代码内部统一用 `Asia/Shanghai` 计算日期；
-- `publish_pages.py` 通过 GitHub Contents API 发布到 `zyp101/zyp101.github.io`，不需要把 token 拼进 git 地址。
+- `publish_pages.py` 通过 GitHub Git Data API 把变化的文件合并为一次 commit 原子发布到 `zyp101/zyp101.github.io`，不需要把 token 拼进 git 地址。
 
 ## 六、管理后台使用
 

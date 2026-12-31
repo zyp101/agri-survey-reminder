@@ -279,6 +279,33 @@ class MonitorTests(unittest.TestCase):
         row = {"value": {"failed": 0}, "updated_at": "2026-12-24T04:10:00+00:00"}
         self.assertEqual(evaluate_heartbeat(row, self.now), [])
 
+    def test_overnight_gap_before_daily_alert_cutoff_not_flagged(self):
+        from datetime import datetime, timezone
+        from agri_reminder.monitor import evaluate_heartbeat_details
+        # 上次运行：北京时间 12-24 07:00；当前：北京时间 12-25 05:15（距 22.25 小时，当天提醒尚未到点）
+        row = {"value": {"finished_at": "2026-12-23T23:00:00+00:00", "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0}}
+        now = datetime(2026, 12, 24, 21, 15, tzinfo=timezone.utc)
+        codes = [c for c, _ in evaluate_heartbeat_details(row, now)]
+        self.assertNotIn("heartbeat_stale", codes)
+
+    def test_stale_flagged_after_daily_alert_cutoff(self):
+        from datetime import datetime, timezone
+        from agri_reminder.monitor import evaluate_heartbeat_details
+        row = {"value": {"finished_at": "2026-12-23T23:00:00+00:00", "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0}}
+        # 当前：北京时间 12-25 09:30，昨天 07:00 后一直未再运行，应告警
+        now = datetime(2026, 12, 25, 1, 30, tzinfo=timezone.utc)
+        codes = [c for c, _ in evaluate_heartbeat_details(row, now)]
+        self.assertIn("heartbeat_stale", codes)
+
+    def test_multi_day_miss_still_flagged_before_cutoff(self):
+        from datetime import datetime, timezone
+        from agri_reminder.monitor import evaluate_heartbeat_details
+        # 当前：北京时间 12-25 05:15；上次运行还是 12-23 07:00，距约 46 小时，超过 26 小时宽限，应告警
+        row = {"value": {"finished_at": "2026-12-22T23:00:00+00:00", "failed": 0, "log_failed": 0, "state_failed": 0, "deferred": 0}}
+        now = datetime(2026, 12, 24, 21, 15, tzinfo=timezone.utc)
+        codes = [c for c, _ in evaluate_heartbeat_details(row, now)]
+        self.assertIn("heartbeat_stale", codes)
+
     def test_reason_key_stable_across_dynamic_age(self):
         from datetime import datetime, timezone
         from agri_reminder.monitor import evaluate_heartbeat_details, reason_key_from_findings

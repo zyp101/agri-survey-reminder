@@ -2,8 +2,10 @@
 
 设计目的：
 - 不依赖外部 Healthchecks.io 账号，也不额外占用订阅者额度；
-- 由 GitHub Actions 定时运行（每 30 分钟兜底，并保留北京时间 09:35、12:35；cron-job.org 可每天 09:30、12:30 外部触发）；
+- 由 cron-job.org 每 30 分钟触发（北京时间每小时 00、30 分），GitHub Actions 每小时 45 分兜底运行；
 - 读取 app_meta.last_reminder_run，判断是否超过 22 小时未运行、是否有发送失败、限流中止或达到每日上限产生延后；
+  为避免每天 07:00 提醒开始前误报，北京时间 09:30 之前运行监控时，22~26 小时的“隔夜时长”按正常等待处理，
+  超过 26 小时（即前一天也疑似未运行）仍立即告警；
 - 读取 app_meta.last_verification_run 并检查待验证订阅积压，覆盖新订阅验证邮件链路；
 - 异常时只给 app_admins 中 role=admin 的账号发送邮件，并按“日期 + 异常原因”去重，避免重复轰炸；
 - 优先使用 QQ 邮箱 SMTP；若当天已限流或 QQ 认证/网络故障，自动切换到 Brevo 备用通道发送管理员告警，不占用订阅提醒额度。
@@ -15,7 +17,7 @@ import hashlib
 import html
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 
 from . import mailstate
 from .config import SHANGHAI_TZ, get_env, load_env, require_env
@@ -24,8 +26,25 @@ from .supabase_client import SupabaseClient
 
 BEIJING = SHANGHAI_TZ
 DEFAULT_STALE_HOURS = 22
+DEFAULT_DAILY_ALERT_AFTER = "09:30"
+DEFAULT_PRE_ALERT_GRACE_HOURS = 4
 DEFAULT_VERIFICATION_STALE_MINUTES = 30
 DEFAULT_VERIFICATION_BACKLOG_MINUTES = 15
+
+
+def _parse_hhmm(value: str | None) -> time | None:
+    """解析北京时间 HH:MM；无效时返回 None。"""
+    if not value:
+        return None
+    try:
+        hour_text, minute_text = str(value).strip().split(":", 1)
+        hour = int(hour_text)
+        minute = int(minute_text)
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            return None
+        return time(hour, minute)
+    except (TypeError, ValueError):
+        return None
 
 
 def _parse_dt(value: str | None) -> datetime | None:
@@ -41,7 +60,11 @@ def _parse_dt(value: str | None) -> datetime | None:
 
 
 def evaluate_heartbeat_details(
-    row: dict | None, now_utc: datetime, stale_hours: float = DEFAULT_STALE_HOURS
+    row: dict | None,
+    now_utc: datetime,
+    stale_hours: float = DEFAULT_STALE_HOURS,
+    daily_alert_after: str | None = DEFAULT_DAILY_ALERT_AFTER,
+    pre_alert_grace_hours: float = DEFAULT_PRE_ALERT_GRACE_HOURS,
 ) -> list[tuple[str, str]]:
     """返回 (稳定原因代码, 可读说明) 列表；原因代码用于同日去重，不包含动态数字。"""
     findings: list[tuple[str, str]] = []
@@ -56,7 +79,16 @@ def evaluate_heartbeat_details(
     else:
         age_hours = (now_utc - finished).total_seconds() / 3600
         if age_hours > stale_hours:
-            findings.append(("heartbeat_stale", f"上次提醒运行距今 {age_hours:.1f} 小时，已超过 {stale_hours:g} 小时。"))
+            # 提醒每天约 07:00 运行，21:00~07:00 之间本来就会超过 22 小时。
+            # 在每日告警检查时点（默认北京时间 09:30）之前，仅当超过“22 小时 + 宽限 4 小时”
+            # 才告警，避免每天提醒尚未开始时误报；若已过检查时点仍超过 22 小时则正常告警。
+            cutoff = _parse_hhmm(daily_alert_after)
+            local_now = now_utc.astimezone(BEIJING)
+            in_pre_alert_window = bool(cutoff and local_now.time() < cutoff)
+            grace_hours = max(0.0, float(pre_alert_grace_hours or 0))
+            suppress_early = in_pre_alert_window and age_hours <= stale_hours + grace_hours
+            if not suppress_early:
+                findings.append(("heartbeat_stale", f"上次提醒运行距今 {age_hours:.1f} 小时，已超过 {stale_hours:g} 小时。"))
 
     if value.get("rate_limited"):
         extra = f"（{value.get('stopped_reason')}）" if value.get("stopped_reason") else ""
@@ -143,9 +175,20 @@ def evaluate_verification_backlog(
     return []
 
 
-def evaluate_heartbeat(row: dict | None, now_utc: datetime, stale_hours: float = DEFAULT_STALE_HOURS) -> list[str]:
+def evaluate_heartbeat(
+    row: dict | None,
+    now_utc: datetime,
+    stale_hours: float = DEFAULT_STALE_HOURS,
+    daily_alert_after: str | None = DEFAULT_DAILY_ALERT_AFTER,
+    pre_alert_grace_hours: float = DEFAULT_PRE_ALERT_GRACE_HOURS,
+) -> list[str]:
     """返回异常原因文本列表；空列表表示运行正常。"""
-    return [message for _, message in evaluate_heartbeat_details(row, now_utc, stale_hours)]
+    return [
+        message
+        for _, message in evaluate_heartbeat_details(
+            row, now_utc, stale_hours, daily_alert_after, pre_alert_grace_hours
+        )
+    ]
 
 
 def reason_key_from_findings(findings: list[tuple[str, str]]) -> str:
@@ -238,6 +281,18 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             stale_hours = DEFAULT_STALE_HOURS
 
+    daily_alert_after = (get_env("MONITOR_DAILY_ALERT_AFTER") or DEFAULT_DAILY_ALERT_AFTER).strip()
+    if _parse_hhmm(daily_alert_after) is None:
+        daily_alert_after = DEFAULT_DAILY_ALERT_AFTER
+    try:
+        pre_alert_grace_hours = float(
+            get_env("MONITOR_PRE_ALERT_GRACE_HOURS") or DEFAULT_PRE_ALERT_GRACE_HOURS
+        )
+        if pre_alert_grace_hours < 0:
+            pre_alert_grace_hours = DEFAULT_PRE_ALERT_GRACE_HOURS
+    except ValueError:
+        pre_alert_grace_hours = DEFAULT_PRE_ALERT_GRACE_HOURS
+
     verification_stale_minutes = args.verification_stale_minutes
     if verification_stale_minutes is None:
         try:
@@ -264,7 +319,9 @@ def main(argv: list[str] | None = None) -> int:
     row = meta_by_key.get("last_reminder_run")
     verification_row = meta_by_key.get("last_verification_run")
     now_utc = datetime.now(timezone.utc)
-    findings = evaluate_heartbeat_details(row, now_utc, stale_hours)
+    findings = evaluate_heartbeat_details(
+        row, now_utc, stale_hours, daily_alert_after, pre_alert_grace_hours
+    )
     findings += evaluate_verification_details(verification_row, now_utc, verification_stale_minutes)
     try:
         backlog_rows = sb.select(
@@ -286,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
         "ok": not reasons,
         "checked_at": now_utc.isoformat(),
         "stale_hours": stale_hours,
+        "daily_alert_after": daily_alert_after,
+        "pre_alert_grace_hours": pre_alert_grace_hours,
         "verification_stale_minutes": verification_stale_minutes,
         "last_run": row.get("value") if row else None,
         "last_verification_run": verification_row.get("value") if verification_row else None,
