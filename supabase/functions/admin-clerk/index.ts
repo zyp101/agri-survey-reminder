@@ -1,0 +1,351 @@
+// 管理员维护录入员账号（创建 / 重置密码 / 删除）
+// 通过 Auth Admin API 操作用户，避免数据库函数直接写 auth.users / auth.identities。
+// 部署：supabase functions deploy admin-clerk --project-ref xutakfxugdbdubtcancc
+// 调用：POST /functions/v1/admin-clerk，Header Authorization: Bearer <管理员 access token>
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const WEAK_PASSWORDS = new Set([
+  "123456",
+  "12345678",
+  "123456789",
+  "password",
+  "11111111",
+  "88888888",
+  "87654321",
+]);
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" },
+  });
+}
+
+function fail(message: string, status = 400): Response {
+  return json({ message }, status);
+}
+
+function serviceHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    apikey: SERVICE_KEY,
+    Authorization: `Bearer ${SERVICE_KEY}`,
+    "Content-Type": "application/json",
+    ...extra,
+  };
+}
+
+async function readJson(resp: Response): Promise<any> {
+  const text = await resp.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: text };
+  }
+}
+
+function errorMessage(data: any, fallback: string): string {
+  return (
+    data?.message ||
+    data?.msg ||
+    data?.error_description ||
+    data?.error ||
+    fallback
+  );
+}
+
+function validatePassword(password: string, label: string): string {
+  if (password.length < 8 || password.length > 72) {
+    return `${label}长度需在 8 到 72 位之间`;
+  }
+  if (WEAK_PASSWORDS.has(password.toLowerCase())) {
+    return "不能使用常见弱密码，请设置更复杂的密码";
+  }
+  return "";
+}
+
+// 校验调用者：有效的 Supabase 登录用户，且在 app_admins 中角色为 admin。
+async function requireAdmin(req: Request): Promise<{ email: string } | Response> {
+  const auth = req.headers.get("Authorization") || "";
+  const token = auth.replace(/^Bearer\s+/i, "").trim();
+  if (!token) return fail("缺少登录凭证，请重新登录", 401);
+
+  const userResp = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!userResp.ok) return fail("登录已过期，请重新登录", 401);
+  const user = await readJson(userResp);
+  const email = String(user?.email || "").trim().toLowerCase();
+  if (!email) return fail("登录已过期，请重新登录", 401);
+
+  const adminResp = await fetch(
+    `${SUPABASE_URL}/rest/v1/app_admins?select=email,role&role=eq.admin&email=eq.${encodeURIComponent(email)}&limit=1`,
+    { headers: serviceHeaders() },
+  );
+  if (!adminResp.ok) return fail("无法校验管理员权限", 500);
+  const admins = await readJson(adminResp);
+  if (!Array.isArray(admins) || admins.length === 0) {
+    return fail("仅管理员可维护录入员账号", 403);
+  }
+  return { email };
+}
+
+async function findAuthUserByEmail(email: string): Promise<any | null> {
+  const target = email.trim().toLowerCase();
+  for (let page = 1; page <= 20; page++) {
+    const resp = await fetch(
+      `${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=200`,
+      { headers: serviceHeaders() },
+    );
+    if (!resp.ok) throw new Error("读取登录用户列表失败");
+    const data = await readJson(resp);
+    const users: any[] = Array.isArray(data?.users) ? data.users : [];
+    const found = users.find((u) => String(u?.email || "").toLowerCase() === target);
+    if (found) return found;
+    if (users.length < 200) break;
+  }
+  return null;
+}
+
+async function getClerkByUsername(username: string): Promise<any | null> {
+  const u = username.trim().toLowerCase();
+  const resp = await fetch(
+    `${SUPABASE_URL}/rest/v1/app_admins?select=email,username,province_id,role&role=eq.clerk&username=eq.${encodeURIComponent(u)}&limit=1`,
+    { headers: serviceHeaders() },
+  );
+  if (!resp.ok) throw new Error("读取录入员账号信息失败");
+  const rows = await readJson(resp);
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+
+async function getProvince(provinceId: number): Promise<any | null> {
+  const resp = await fetch(
+    `${SUPABASE_URL}/rest/v1/provinces?select=id,name,code&id=eq.${provinceId}&limit=1`,
+    { headers: serviceHeaders() },
+  );
+  if (!resp.ok) throw new Error("读取省份信息失败");
+  const rows = await readJson(resp);
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+
+const PROVINCE_REGION_CODES: Record<string, string> = {
+  AH: "34", BJ: "11", TJ: "12", HE: "13", SX: "14", NM: "15",
+  LN: "21", JL: "22", HL: "23", SH: "31", JS: "32", ZJ: "33",
+  FJ: "35", JX: "36", SD: "37", HA: "41", HB: "42", HN: "43",
+  GD: "44", GX: "45", HI: "46", CQ: "50", SC: "51", GZ: "52",
+  YN: "53", XZ: "54", SN: "61", GS: "62", QH: "63", NX: "64",
+  XJ: "65", BT: "66",
+};
+
+function regionCode(province: any): string {
+  const code = String(province?.code || "").trim().toUpperCase();
+  if (PROVINCE_REGION_CODES[code]) return PROVINCE_REGION_CODES[code];
+  if (/^\d{2,}/.test(code)) return code.slice(0, 2);
+  return "";
+}
+
+async function handleCreate(body: any): Promise<Response> {
+  const provinceId = Number(body.provinceId || 0);
+  const password = String(body.password || "");
+  if (!provinceId) return fail("请选择要分配录入员账号的省份");
+  const pwdError = validatePassword(password, "初始密码");
+  if (pwdError) return fail(pwdError);
+
+  const province = await getProvince(provinceId);
+  if (!province) return fail("省份不存在");
+  const code = regionCode(province);
+  if (!/^\d{2}$/.test(code)) return fail("该省份缺少有效的行政区划代码，无法生成用户名");
+
+  const username = code;
+  const email = `clerk${username}@zyp101.github.io`.toLowerCase();
+
+  // app_admins 中是否已占用该省份 / 用户名 / 邮箱
+  const dupCheck = await fetch(
+    `${SUPABASE_URL}/rest/v1/app_admins?select=email,role,province_id,username&role=eq.clerk&or=(province_id.eq.${provinceId},username.eq.${username},email.eq.${email})&limit=1`,
+    { headers: serviceHeaders() },
+  );
+  if (!dupCheck.ok) return fail("检查重复录入员账号失败", 500);
+  const dupRows = await readJson(dupCheck);
+  if (Array.isArray(dupRows) && dupRows.length > 0) {
+    return fail(`该省份已存在录入员账号（用户名 ${username}），请勿重复创建`);
+  }
+
+  const existing = await findAuthUserByEmail(email);
+  if (existing) {
+    return fail(`用户名 ${username} 对应的登录账号已存在，请先在 Supabase Authentication 中清理后再创建`);
+  }
+
+  const createResp = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+    method: "POST",
+    headers: serviceHeaders(),
+    body: JSON.stringify({
+      email,
+      password,
+      email_confirm: true,
+      app_metadata: { role: "clerk", username, province_id: provinceId },
+      user_metadata: {
+        role: "clerk",
+        username,
+        province_id: provinceId,
+        name: `录入员${username}`,
+        email_verified: true,
+      },
+    }),
+  });
+  const createData = await readJson(createResp);
+  if (!createResp.ok) {
+    return fail(errorMessage(createData, "创建登录账号失败"));
+  }
+  const userId = String(createData?.id || createData?.user?.id || "");
+  if (!userId) return fail("创建登录账号失败：未返回用户 ID", 500);
+
+  const insertResp = await fetch(`${SUPABASE_URL}/rest/v1/app_admins`, {
+    method: "POST",
+    headers: serviceHeaders({ Prefer: "return=representation" }),
+    body: JSON.stringify({
+      email,
+      role: "clerk",
+      username,
+      province_id: provinceId,
+      password_locked: false,
+    }),
+  });
+  if (!insertResp.ok) {
+    const insertError = await readJson(insertResp);
+    // 回滚已创建的登录账号，避免产生无权限的孤儿账号
+    await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
+      method: "DELETE",
+      headers: serviceHeaders(),
+    }).catch(() => {});
+    return fail(errorMessage(insertError, "写入后台账号信息失败"), 500);
+  }
+
+  return json({
+    ok: true,
+    role: "clerk",
+    username,
+    province_id: provinceId,
+    province_code: code,
+    province_name: province.name,
+  });
+}
+
+async function handleReset(body: any): Promise<Response> {
+  const username = String(body.username || "").trim().toLowerCase();
+  const password = String(body.password || "");
+  if (!username) return fail("请选择要重置密码的录入员账号");
+  const pwdError = validatePassword(password, "新密码");
+  if (pwdError) return fail(pwdError);
+
+  const clerk = await getClerkByUsername(username);
+  if (!clerk) return fail(`未找到用户名 ${username} 的录入员账号`);
+
+  const authUser = await findAuthUserByEmail(String(clerk.email || ""));
+  if (!authUser) return fail(`录入员 ${username} 对应的登录账号不存在`);
+
+  const updateResp = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}`, {
+    method: "PUT",
+    headers: serviceHeaders(),
+    body: JSON.stringify({ password }),
+  });
+  const updateData = await readJson(updateResp);
+  if (!updateResp.ok) {
+    return fail(errorMessage(updateData, "重置密码失败"));
+  }
+
+  const now = new Date().toISOString();
+  const markResp = await fetch(
+    `${SUPABASE_URL}/rest/v1/app_admins?role=eq.clerk&username=eq.${encodeURIComponent(username)}`,
+    {
+      method: "PATCH",
+      headers: serviceHeaders({ Prefer: "return=minimal" }),
+      body: JSON.stringify({ credentials_changed_at: now, password_locked: false }),
+    },
+  );
+  if (!markResp.ok) {
+    return fail("密码已修改，但更新账号状态失败，请重试", 500);
+  }
+
+  // 尝试注销该用户全部登录会话（旧 access token 仍会被 credentials_changed_at 立即拒绝）
+  await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}/logout`, {
+    method: "POST",
+    headers: serviceHeaders(),
+  }).catch(() => {});
+
+  return json({
+    ok: true,
+    username: clerk.username,
+    province_id: clerk.province_id,
+  });
+}
+
+async function handleDelete(body: any): Promise<Response> {
+  const username = String(body.username || "").trim().toLowerCase();
+  if (!username) return fail("请输入要删除的录入员用户名");
+
+  const clerk = await getClerkByUsername(username);
+  if (!clerk) return fail(`未找到用户名 ${username} 的录入员账号`);
+
+  const email = String(clerk.email || "").toLowerCase();
+  const authUser = await findAuthUserByEmail(email);
+  if (authUser) {
+    const delResp = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${authUser.id}`, {
+      method: "DELETE",
+      headers: serviceHeaders(),
+    });
+    if (!delResp.ok) {
+      const delData = await readJson(delResp);
+      return fail(errorMessage(delData, "删除登录账号失败"));
+    }
+  }
+
+  const delAdminResp = await fetch(
+    `${SUPABASE_URL}/rest/v1/app_admins?role=eq.clerk&email=eq.${encodeURIComponent(email)}`,
+    { method: "DELETE", headers: serviceHeaders({ Prefer: "return=minimal" }) },
+  );
+  if (!delAdminResp.ok) {
+    const err = await readJson(delAdminResp);
+    return fail(errorMessage(err, "删除后台账号记录失败"), 500);
+  }
+
+  return json({
+    ok: true,
+    username: clerk.username,
+    province_id: clerk.province_id,
+  });
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+  if (req.method !== "POST") return fail("仅支持 POST 请求", 405);
+
+  try {
+    const authResult = await requireAdmin(req);
+    if (authResult instanceof Response) return authResult;
+
+    const body = await readJson(req);
+    if (!body || typeof body !== "object") return fail("请求格式不正确");
+    const action = String(body.action || "").trim();
+
+    if (action === "create") return await handleCreate(body);
+    if (action === "reset") return await handleReset(body);
+    if (action === "delete") return await handleDelete(body);
+    return fail("不支持的操作类型");
+  } catch (err) {
+    console.error("admin-clerk error", err);
+    return fail("服务器处理失败，请稍后重试", 500);
+  }
+});

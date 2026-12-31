@@ -23,7 +23,7 @@
 - 只向 `status=active` 且已提交订阅的有效订阅者发信；明确无效的收件邮箱（如 550 Invalid User / User not found / Mailbox not found）第一次即标记为 `bounced` 停止重试，其他可恢复的收件人错误连续失败 5 次后标记为 `bounced`；
 - 发送失败/达到上限延后/触发限流时，如配置 `HEALTHCHECK_PING_URL`，会向 Healthchecks.io 发送失败心跳（可选，与项目内自动监控并存）；
 - 项目自带心跳监控：每天 09:30、12:30 检查提醒与验证邮件是否正常完成（验证心跳超过 30 分钟未更新、待验证积压超过 15 分钟视为异常），异常时自动通过 QQ 邮箱通知管理员；若当天已有发信限流停止标记，监控不再尝试发信告警，避免继续触发限流；
-- 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），每个省份一个账号，初始密码由管理员创建账号时设置，管理员也可在后台重置录入员密码；录入员只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；管理员可在后台“账号管理”中按省份创建录入员账号（`admin_create_clerk` RPC），无需手工操作 `auth.users`。
+- 后台角色分为 **管理员（admin）** 和 **录入员（clerk）**：管理员邮箱登录，管理全部数据；录入员用户名 = 省份代码（如安徽 34），每个省份一个账号，初始密码由管理员创建账号时设置，管理员也可在后台重置录入员密码；录入员只能维护本省任务和本省任务继承，不能管理业务/省份、订阅者、发送日志；- 管理员可在“账号管理”中按省份创建录入员账号（前端调用 Supabase Edge Function `admin-clerk`，由函数携带服务端密钥调用 Auth Admin API 创建/重置/删除登录用户并同步 `app_admins`，不再通过数据库函数直接写 `auth.users` / `auth.identities`）；
 
 ## 目录结构
 
@@ -44,6 +44,9 @@ agri_reminder/
   publish_pages.py    # 通过 GitHub API 发布到 zyp101.github.io
 supabase/
   init_current.sql    # 唯一现行初始化/结构收敛脚本（幂等，可重复执行）
+  functions/
+    admin-clerk/
+      index.ts        # Edge Function：校验管理员身份后调用 Auth Admin API 创建/重置/删除录入员账号
   archive/            # 已归档的历史迁移/种子，仅作记录，标注“不要重跑”
 web/
   index.html          # 展示 + 分省订阅（无有效任务库时禁用订阅按钮）
@@ -94,6 +97,13 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - 订阅 RPC 内置限流：同一邮箱每小时最多 3 次、同一 IP 每小时最多 20 次；
 - 每封提醒邮件底部附带随机 UUID 取消订阅链接；打开退订页后需点击“确认取消订阅”，仅取消该业务订阅，其他业务订阅保留。
 
+### 账号管理 Edge Function（`admin-clerk`）
+
+- 源码位于 `supabase/functions/admin-clerk/index.ts`，项目 `xutakfxugdbdubtcancc` 已部署；函数名必须保持 `admin-clerk`，前端后台“账号管理”通过 `/functions/v1/admin-clerk` 调用。
+- 函数首先校验调用者登录凭证，并确认其在 `app_admins` 中为管理员；随后使用 Supabase 自动注入的服务端环境变量调用 Auth Admin API，不向前端暴露 `service_role` 密钥。
+- 历史 SQL 函数 `admin_create_clerk`、`admin_reset_clerk_password`、`admin_delete_clerk` 已撤销 `public` / `anon` / `authenticated` 执行权限，仅保留定义供参考，请勿重新授权。
+- 后续修改函数源码后重新部署：`supabase functions deploy admin-clerk --project-ref xutakfxugdbdubtcancc`（本机需先登录 Supabase CLI 或设置 `SUPABASE_ACCESS_TOKEN`）。
+
 ## 二、QQ 邮箱 SMTP 配置（默认发信通道）
 
 1. 登录 QQ 邮箱 → 设置 → 账户 → 开启“POP3/SMTP 服务”，生成 16 位授权码；
@@ -131,7 +141,7 @@ insert into public.app_admins(email, role) values ('你的管理员邮箱@exampl
 - `REMINDER_DEADLINE_MODE`：保留兼容（`city_first` / `province_first`）；展示和提醒统一同时计算市县、省级两个截止节点，取最近的下一次到期日，市县已过而省级未到时继续按省级节点提醒
 - `MAX_VERIFICATION_EMAILS_PER_DAY`（默认 `50`）；`VERIFY_MAX_ATTEMPTS`（默认 `5`）；`VERIFY_RETRY_COOLDOWN_MINUTES`（默认 `15`）
 - `MONITOR_VERIFICATION_STALE_MINUTES`（默认 `30`）；`MONITOR_VERIFICATION_BACKLOG_MINUTES`（默认 `15`）
-- `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等外部心跳监控的 ping URL（当前未配置账号，不影响项目内自动监控）
+- `HEALTHCHECK_PING_URL`：可选，Healthchecks.io 等外部心跳监控的 ping URL（当前 GitHub Secret 已配置，作为项目内自动监控之外的第二重告警）
 - `PAGES_REPO`（默认 `zyp101/zyp101.github.io`）、`PAGES_BRANCH`（默认 `main`）
 - 可选 Brevo 备用通道：`BREVO_API_KEY`、`BREVO_SENDER_EMAIL`、`BREVO_SENDER_NAME`、`BREVO_REPLY_TO`（仅在 `EMAIL_PROVIDER=brevo` 时使用）
 
@@ -170,7 +180,7 @@ py -3 -m agri_reminder.monitor --dry-run
 - 执行 `python -m agri_reminder.reminder`；
 - 发送后刷新 GitHub Pages 快照（`if: always()`，即使个别邮件发送失败仍会尝试更新快照）；
 - 每次发送（含无候选/空跑）都会把摘要写入 `app_meta.last_reminder_run`，管理后台顶部显示“上次提醒运行”，超过 22 小时未更新会标红；
-- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`（并有 09:35、12:35 的 GitHub schedule 兜底），读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败、触发限流或达到每日上限产生延后，会自动通过 QQ 邮箱向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。无需注册 Healthchecks.io。
+- 项目自带自动监控：`.github/workflows/monitor-heartbeat.yml` 由 cron-job.org 每天北京时间 09:30、12:30 调用 `python -m agri_reminder.monitor`（并有 09:35、12:35 的 GitHub schedule 兜底），读取心跳；若从未运行、超过 22 小时未更新、上次有发送失败/日志失败/状态更新失败、触发限流或达到每日上限产生延后，会自动通过 QQ 邮箱向 `app_admins` 中所有管理员邮箱发送告警（同一天同一类异常只发一次，不占用订阅者额度）。另配置 Healthchecks.io 外部心跳监控：提醒工作流每天运行成功会 ping 一次，超过 4 小时宽限期未收到 ping 自动邮件告警管理员；内部监控与 Healthchecks 外部监控互为补充。
 - 提醒工作流超时设为 180 分钟，以容纳默认“每批 15 封、批次间隔 180 秒”的发送节奏；如果调大间隔或批量，请同步确认超时时间足够。
 
 在 GitHub 仓库配置 Secrets 后，用 cron-job.org 建以下任务（时区均选 Asia/Shanghai）：

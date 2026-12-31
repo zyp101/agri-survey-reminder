@@ -1287,9 +1287,11 @@ revoke all on function public.get_my_role() from public;
 revoke all on function public.get_my_scope() from public;
 revoke all on function public.staff_mark_credentials_changed() from public;
 revoke all on function public.admin_list_staff() from public;
-revoke all on function public.admin_create_clerk(bigint, text) from public;
-revoke all on function public.admin_reset_clerk_password(text, text) from public;
-revoke all on function public.admin_delete_clerk(text) from public;
+-- 以下三个函数为历史遗留实现，现已改用 Edge Function `admin-clerk` 调用 Auth Admin API。
+-- 保留定义仅作兼容参考，执行权限已从 public / anon / authenticated 全部撤销，前端不可再直接调用。
+revoke all on function public.admin_create_clerk(bigint, text) from public, anon, authenticated;
+revoke all on function public.admin_reset_clerk_password(text, text) from public, anon, authenticated;
+revoke all on function public.admin_delete_clerk(text) from public, anon, authenticated;
 revoke all on function public.subscribe_task_reminder(text, bigint, text, bigint) from public;
 revoke all on function public.confirm_task_reminder(uuid) from public;
 revoke all on function public.unsubscribe_by_token(uuid) from public;
@@ -1304,9 +1306,7 @@ grant execute on function public.get_my_role() to authenticated;
 grant execute on function public.get_my_scope() to authenticated;
 grant execute on function public.staff_mark_credentials_changed() to authenticated;
 grant execute on function public.admin_list_staff() to authenticated;
-grant execute on function public.admin_create_clerk(bigint, text) to authenticated;
-grant execute on function public.admin_reset_clerk_password(text, text) to authenticated;
-grant execute on function public.admin_delete_clerk(text) to authenticated;
+-- admin_create_clerk / admin_reset_clerk_password / admin_delete_clerk 已停用：由 Edge Function admin-clerk 统一处理
 grant execute on function public.subscribe_task_reminder(text, bigint, text, bigint) to anon, authenticated;
 grant execute on function public.confirm_task_reminder(uuid) to anon, authenticated;
 grant execute on function public.unsubscribe_by_token(uuid) to anon, authenticated;
