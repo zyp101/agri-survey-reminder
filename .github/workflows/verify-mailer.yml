@@ -42,9 +42,11 @@ jobs:
           SMTP_SENDER_NAME: 统计调查任务提醒
           SMTP_BATCH_SIZE: "15"
           SMTP_BATCH_INTERVAL_SECONDS: "180"
-          MAX_DAILY_EMAILS: "200"
+          MAX_DAILY_EMAILS: "280"
           MAX_VERIFICATION_EMAILS_PER_DAY: "50"
+          HEALTHCHECK_VERIFY_PING_URL: ${{ secrets.HEALTHCHECK_VERIFY_PING_URL }}
           VERIFY_MAX_ATTEMPTS: "5"
           VERIFY_RETRY_COOLDOWN_MINUTES: "15"
           PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
         run: python -m agri_reminder.verification
+
