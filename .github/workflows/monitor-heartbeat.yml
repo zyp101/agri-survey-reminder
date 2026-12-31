@@ -42,6 +42,9 @@ jobs:
           SMTP_PASS: ${{ secrets.QQ_SMTP_PASS }}
           SMTP_SENDER_NAME: 统计调查任务提醒
           PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
+          BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
           MONITOR_STALE_HOURS: "22"
           MONITOR_VERIFICATION_STALE_MINUTES: "30"
           MONITOR_VERIFICATION_BACKLOG_MINUTES: "15"

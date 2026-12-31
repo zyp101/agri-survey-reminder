@@ -29,12 +29,12 @@ jobs:
           PY
       - name: Extract package
         run: |
-          tar -xzf /tmp/update.tar.gz -C .
+          tar -xzf /tmp/update.tar.gz --exclude='.github/workflows/*' -C .
           git status --short | head -30
       - name: Commit and push
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add agri_reminder tests supabase web docs .github/workflows/monitor-heartbeat.yml
+          git add agri_reminder tests supabase web docs
           git commit -m 'feat: reminder hardening and admin update' || true
           git push origin HEAD:main
