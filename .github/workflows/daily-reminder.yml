@@ -51,7 +51,11 @@ jobs:
           SMTP_SENDER_NAME: 统计调查任务提醒
           SMTP_BATCH_SIZE: "15"
           SMTP_BATCH_INTERVAL_SECONDS: "180"
-          MAX_DAILY_EMAILS: "200"
+          MAX_DAILY_EMAILS: "280"
+          MAX_REMINDER_EMAILS_PER_DAY: "230"
+          MAX_VERIFICATION_EMAILS_PER_DAY: "50"
+          REMINDER_LOCK_WAIT_SECONDS: "600"
+          REMINDER_LOCK_POLL_SECONDS: "10"
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
           BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
           BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME }}
@@ -73,3 +77,4 @@ jobs:
         run: |
           python -m agri_reminder.build_site
           python -m agri_reminder.publish_pages
+
