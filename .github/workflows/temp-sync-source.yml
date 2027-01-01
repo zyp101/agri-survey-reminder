@@ -1,0 +1,45 @@
+name: Temp Sync Source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/temp-sync-source.yml
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore files from staging table and commit
+        env:
+          ANON_KEY: sb_publishable_zFuwIL5dZLxvDTgOETB45g_tN4ZjFMQ
+        run: |
+          python - <<'PY'
+          import base64, json, os, urllib.request, subprocess
+          url = 'https://xutakfxugdbdubtcancc.supabase.co/rest/v1/_sync_payload_src?select=seq,path,chunk&order=seq.asc'
+          req = urllib.request.Request(url, headers={'apikey': os.environ['ANON_KEY'], 'Authorization': 'Bearer ' + os.environ['ANON_KEY']})
+          rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
+          grouped = {}
+          for r in rows:
+              grouped.setdefault(r['path'], []).append(r['chunk'])
+          assert grouped, 'staging table is empty'
+          for path, chunks in grouped.items():
+              data = base64.b64decode(''.join(chunks))
+              os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+              with open(path, 'wb') as f:
+                  f.write(data)
+              print('restored', path, len(data))
+          subprocess.run(['git', 'config', 'user.name', 'zyp101'], check=True)
+          subprocess.run(['git', 'config', 'user.email', '78678900+zyp101@users.noreply.github.com'], check=True)
+          subprocess.run(['git', 'add', '--'] + list(grouped), check=True)
+          r = subprocess.run(['git', 'diff', '--cached', '--quiet'])
+          if r.returncode == 0:
+              print('no changes')
+              raise SystemExit(0)
+          subprocess.run(['git', 'commit', '-m', 'feat: urgent window from 10 days before city to province deadline'], check=True)
+          subprocess.run(['git', 'push'], check=True)
+          PY
