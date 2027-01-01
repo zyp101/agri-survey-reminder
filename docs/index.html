@@ -111,7 +111,7 @@
 
   <div class="hero">
     <h1>📊 统计调查任务时间表</h1>
-    <p>按月份查看全年上报任务、时间期限与剩余天数；紧急任务每日提醒，非紧急任务每周汇总</p>
+    <p>按月份查看全年上报任务、时间期限与剩余天数；紧急提醒期每日提醒，非紧急任务每周汇总</p>
   </div>
 
   <div id="snapshotNotice" class="snapshot-notice hidden">
@@ -160,7 +160,7 @@
     <div id="subscribeMsg" class="msg"></div>
     <div id="subAvailabilityHint" class="msg" style="margin-top:8px"></div>
     <div class="hint">
-      提交后需前往邮箱点击验证链接才能订阅成功；验证成功后，7 天内截止的紧急任务每日提醒，8–90 天内任务每周汇总一次。每次提醒邮件底部都附带取消订阅链接，点击并确认后仅取消该业务订阅，其他业务订阅仍保留。请只填写本人邮箱。
+      提交后需前往邮箱点击验证链接才能订阅成功；验证成功后，从市县上报日期前 10 天起至省级上报日期截止的任务每日提醒，其余未来 90 天内非紧急任务只在您的周报日汇总发送一次。每次提醒邮件底部都附带取消订阅链接，点击并确认后仅取消该业务订阅，其他业务订阅仍保留。请只填写本人邮箱。
     </div>
   </div>
 
@@ -234,6 +234,33 @@
       if (d && d >= today) return d;
     }
     return null;
+  }
+
+  function occurrenceOnOrBefore(md, day) {
+    const p = parseMd(md);
+    if (!p) return null;
+    for (const year of [day.getUTCFullYear(), day.getUTCFullYear() - 1]) {
+      const d = safeDate(year, p.month, p.day);
+      if (d && d <= day) return d;
+    }
+    return null;
+  }
+
+  // 紧急提醒期：市县上报日期前 10 天起，至同周期省级上报日期截止；无市县日期时从省级日期前 10 天起。
+  function urgentWindow(cityMd, provinceMd, deadline, stage) {
+    if (!deadline || !stage) return null;
+    let cityOcc = null, provinceOcc = null;
+    if (stage === 'city') {
+      cityOcc = deadline;
+      provinceOcc = provinceMd ? nextOccurrence(provinceMd, cityOcc) : null;
+    } else {
+      provinceOcc = deadline;
+      cityOcc = cityMd ? occurrenceOnOrBefore(cityMd, provinceOcc) : null;
+    }
+    const startBase = cityOcc || provinceOcc;
+    const end = provinceOcc || cityOcc;
+    if (!startBase || !end) return null;
+    return { start: new Date(startBase.getTime() - 10 * 86400000), end };
   }
 
   function formatDateCN(d) {
@@ -548,8 +575,9 @@
       base.passed_this_year = primaryParsed.month < todayMonth || (primaryParsed.month === todayMonth && primaryParsed.day < todayDay);
       // 直接按实际选中的 deadline 是否跨年判断，避免市县已过、省级今年未到时误标“下一年度”。
       base.next_cycle = deadline.getUTCFullYear() > today.getUTCFullYear();
-      if (days === 0) base.kind = 'urgent';
-      else if (days <= 7) base.kind = 'urgent';
+      const win = urgentWindow(cityMd, provinceMd, deadline, deadlineStage);
+      const inUrgentWindow = Boolean(win && today >= win.start && today <= win.end);
+      if (inUrgentWindow) base.kind = 'urgent';
       else if (days <= 30) base.kind = 'warning';
       else base.kind = 'normal';
       out.push(base);
@@ -576,7 +604,7 @@
 
   function daysClass(v) {
     if (v.kind === 'exempt' || v.kind === 'unknown') return 'gray';
-    if (v.days_left <= 7) return 'red';
+    if (v.kind === 'urgent') return 'red';
     if (v.days_left <= 30) return 'amber';
     return 'blue';
   }
@@ -585,7 +613,7 @@
     if (v.kind === 'exempt') return '免报';
     if (v.kind === 'unknown' || !v.deadline) return '未设时间';
     if (v.days_left === 0) return '今天截止';
-    if (v.days_left <= 7) return '紧急';
+    if (v.kind === 'urgent') return '紧急';
     if (v.next_cycle) return '下一年度';
     if (v.days_left <= 30) return '即将到期';
     return '年度任务';
@@ -714,7 +742,7 @@
     for (let m = 1; m <= 12; m++) monthCounts[m] = 0;
     dated.forEach(v => { monthCounts[v.month] = (monthCounts[v.month] || 0) + 1; });
     const urgent = dated.filter(v => v.kind === 'urgent');
-    const within30 = dated.filter(v => v.days_left != null && v.days_left > 7 && v.days_left <= 30);
+    const within30 = dated.filter(v => v.kind !== 'urgent' && v.days_left != null && v.days_left <= 30);
     const currentMonthCount = monthCounts[now.m] || 0;
 
     const srcProvince = library.inherited ? state.data.provinces.find(p => p.id === library.sourceProvinceId) : null;
@@ -733,8 +761,8 @@
       ${sourcePill}
       <span class="pill">全年任务 ${dated.length} 项</span>
       <span class="pill">本月（${now.m}月） ${currentMonthCount} 项</span>
-      <span class="pill red">7 天内紧急 ${urgent.length} 项</span>
-      <span class="pill amber">8–30 天内 ${within30.length} 项</span>
+      <span class="pill red">紧急提醒 ${urgent.length} 项</span>
+      <span class="pill amber">30 天内非紧急 ${within30.length} 项</span>
       ${special.length ? `<span class="pill gray">免报/未设时间 ${special.length} 项</span>` : ''}`;
 
     renderMonthNav(monthCounts, now.m, dated.length, special.length);

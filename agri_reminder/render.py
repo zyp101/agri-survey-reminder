@@ -7,20 +7,18 @@ from datetime import date
 from .timeutil import format_date_cn, format_md_cn
 
 
-def _badge_class(days_left: int) -> str:
-    if days_left == 0:
-        return "urgent"
-    if days_left <= 7:
+def _badge_class(days_left: int, urgent: bool = False) -> str:
+    if urgent or days_left <= 7:
         return "urgent"
     if days_left <= 30:
         return "warning"
     return "normal"
 
 
-def _days_label(days_left: int) -> str:
+def _days_label(days_left: int, urgent: bool = False) -> str:
     if days_left == 0:
         return "今天截止"
-    if days_left <= 7:
+    if urgent or days_left <= 7:
         return f"{days_left} 天后截止（紧急）"
     if days_left <= 30:
         return f"{days_left} 天后截止"
@@ -40,12 +38,13 @@ def _view_html(view: dict) -> str:
     city_text = format_md_cn(view.get("city_md"))
     province_text = format_md_cn(view.get("province_md"))
     stage_label = "省级" if view.get("deadline_stage") == "province" else "市县"
-    badge = _badge_class(days_left)
+    is_urgent = bool(view.get("urgent")) or view.get("kind") == "urgent"
+    badge = _badge_class(days_left, is_urgent)
     color = "#d93025" if badge == "urgent" else ("#e37400" if badge == "warning" else "#1a73e8")
     meta = " · ".join(x for x in [period, unit] if x)
     return f"""
     <div style="border:1px solid #e5e7eb;border-left:4px solid {color};border-radius:8px;padding:14px 16px;margin:0 0 12px;background:#ffffff">
-      <div style="font-size:13px;color:{color};font-weight:700;margin-bottom:4px">{escape(table_no_raw)} · {_days_label(days_left)}</div>
+      <div style="font-size:13px;color:{color};font-weight:700;margin-bottom:4px">{escape(table_no_raw)} · {_days_label(days_left, is_urgent)}</div>
       <div style="font-size:16px;font-weight:700;color:#111827;margin-bottom:4px">{name}</div>
       {f'<div style="font-size:14px;color:#374151;margin-bottom:6px">{content}</div>' if content else ''}
       <div style="font-size:13px;color:#4b5563;line-height:1.7">
@@ -87,13 +86,13 @@ def render_email(
     label = f"{province_name}{survey_type_name}任务提醒"
     if kind == "urgent":
         subject = f"【紧急】{label}（{format_date_cn(today)}）"
-        intro = "以下是有 7 天内到期的调查任务，请优先处理。"
+        intro = "以下任务已进入紧急提醒期（从市县上报日期前 10 天至省级上报日期截止），请优先处理。"
     elif kind == "weekly":
         subject = f"{province_name}{survey_type_name}任务周报（{format_date_cn(today)}）"
-        intro = "以下是未来 8 至 90 天内到期的调查任务周报。"
+        intro = "以下是未来 90 天内尚未进入紧急提醒期的任务周报。"
     else:
         subject = f"【紧急】{label} + 周报（{format_date_cn(today)}）"
-        intro = "以下包含 7 天内紧急任务，以及未来 8 至 90 天任务周报。"
+        intro = "以下包含已进入紧急提醒期的任务，以及未来 90 天内的非紧急任务周报。"
 
     parts = [
         '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Microsoft YaHei\',sans-serif;'
@@ -108,11 +107,11 @@ def render_email(
     if urgent:
         parts.append(
             '<h3 style="font-size:16px;color:#b91c1c;margin:10px 0 10px">'
-            f"7 天内紧急任务（{len(urgent)} 项）</h3>"
+            f"紧急提醒任务（{len(urgent)} 项）</h3>"
         )
         parts.extend(_view_html(v) for v in urgent)
     if nonurgent:
-        heading = "非紧急任务周报（未来 8–90 天）" if kind != "weekly" else "未来 8–90 天任务"
+        heading = "非紧急任务周报（未来 90 天内）" if kind != "weekly" else "未来 90 天内任务"
         parts.append(
             f'<h3 style="font-size:16px;color:#1d4ed8;margin:18px 0 10px">{heading}（{len(nonurgent)} 项）</h3>'
         )
@@ -143,7 +142,7 @@ def render_email(
         "",
     ]
     for title, items in [
-        ("7 天内紧急任务", urgent),
+        ("紧急提醒任务", urgent),
         ("非紧急任务", nonurgent),
     ]:
         if not items:

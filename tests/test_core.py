@@ -123,6 +123,53 @@ class TaskLogicTests(unittest.TestCase):
         )
         self.assertIn("早稻产量预计", html)
 
+    def test_urgent_window_starts_10_days_before_city_and_runs_to_province_deadline(self):
+        task = {
+            "id": 201,
+            "table_no": "",
+            "name": "测试任务",
+            "content": "",
+            "period": "季报",
+            "unit": "总队",
+            "exempt": False,
+            "default_city_md": "01-20",
+            "default_province_md": "02-05",
+            "sort_order": 1,
+            "active": True,
+        }
+        cases = [
+            (date(2027, 1, 9), "upcoming", date(2027, 1, 20), 11),
+            (date(2027, 1, 10), "urgent", date(2027, 1, 20), 10),
+            (date(2027, 1, 25), "urgent", date(2027, 2, 5), 11),
+            (date(2027, 2, 5), "urgent", date(2027, 2, 5), 0),
+        ]
+        for today, expected_kind, expected_deadline, expected_days in cases:
+            views = build_task_views([task], {}, today)
+            self.assertEqual(views[0]["kind"], expected_kind, today)
+            self.assertEqual(views[0]["deadline"], expected_deadline, today)
+            self.assertEqual(views[0]["days_left"], expected_days, today)
+
+    def test_urgent_window_without_city_starts_10_days_before_province(self):
+        task = {
+            "id": 202,
+            "table_no": "",
+            "name": "仅省级节点任务",
+            "content": "",
+            "period": "季报",
+            "unit": "总队",
+            "exempt": False,
+            "default_city_md": None,
+            "default_province_md": "02-05",
+            "sort_order": 1,
+            "active": True,
+        }
+        before = build_task_views([task], {}, date(2027, 1, 25))
+        self.assertEqual(before[0]["kind"], "upcoming")
+        self.assertEqual(before[0]["days_left"], 11)
+        start_day = build_task_views([task], {}, date(2027, 1, 26))
+        self.assertEqual(start_day[0]["kind"], "urgent")
+        self.assertEqual(start_day[0]["days_left"], 10)
+
     def test_staged_deadline_uses_upcoming_province_after_city_passed(self):
         task = {
             "id": 161,

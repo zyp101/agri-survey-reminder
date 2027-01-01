@@ -56,6 +56,19 @@ def next_occurrence(md: str | None, today: date) -> date | None:
     return None
 
 
+def occurrence_on_or_before(md: str | None, day: date) -> date | None:
+    """返回 day 当天或之前最近一次 MM-DD；用于找回同周期已经过去的市县日期。"""
+    parsed = parse_md(md)
+    if not parsed:
+        return None
+    month, day_of_month = parsed
+    for year in (day.year, day.year - 1):
+        candidate = _safe_date(year, month, day_of_month)
+        if candidate and candidate <= day:
+            return candidate
+    return None
+
+
 def today_shanghai(now: datetime | None = None) -> date:
     if now is None:
         now = datetime.now(SHANGHAI_TZ)
